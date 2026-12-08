@@ -5,6 +5,8 @@ title: Azure Event Grid
 summary: System topics and filters, webhook validation, retries and dead-lettering
 questions:
   - id: eg-blob-filter
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/event-grid/event-filtering
     question: |-
       Every time a **PDF** file is uploaded to the `documents` container of the `stdocs` storage account, a function should generate embeddings for it. Other files and other containers must be ignored.
 
@@ -44,6 +46,8 @@ questions:
 
       A blob event subject looks like this: `/blobServices/default/containers/documents/blobs/report.pdf`.
   - id: eg-webhook-validation
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/event-grid/webhook-event-delivery
     question: |-
       You try to create an Event Grid subscription that delivers events to your own ASP.NET Core API endpoint (a webhook). Creating the subscription fails with a message that endpoint validation failed. The endpoint returns `200 OK` for every POST.
 
@@ -82,6 +86,8 @@ questions:
 
       Azure Functions with an Event Grid trigger, Service Bus and Storage Queue destinations handle validation for you.
   - id: eg-dead-letter
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/event-grid/manage-event-delivery
     question: |-
       The webhook receiving Event Grid events was unavailable for 2 days. After it came back, it turned out that events from that period **were permanently lost**. You want to be able to recover undelivered events in the future.
 
@@ -120,3 +126,448 @@ questions:
       ```
 
       If you need full queuing semantics (consumer pulls at its own pace), route events to Service Bus or a Storage Queue, or use pull delivery on Event Grid namespace topics.
+  - id: eg-system-topic
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/event-grid/system-topics
+    question: |-
+      You want to react whenever a blob is uploaded to a storage account. The events are produced by **the Azure service itself**. Which kind of Event Grid topic represents them?
+    answers:
+      - id: a
+        text: A custom topic you publish to from your app
+        why: |-
+          Custom topics are for events your own applications publish. Storage publishes its events itself.
+      - id: b
+        text: A system topic for the storage account
+        correct: true
+        why: |-
+          System topics represent events published by Azure services such as Storage, Key Vault or Resource Groups. You create event subscriptions on them.
+      - id: c
+        text: A Service Bus topic with a subscription
+        why: |-
+          Service Bus topics are a messaging feature. Storage does not publish blob events directly into Service Bus.
+      - id: d
+        text: A partner topic
+        why: |-
+          Partner topics carry events from third-party SaaS providers, not from Azure services.
+    explanation: |-
+      Event Grid topic types:
+
+      - **System topics**: built-in events from Azure services (Blob Storage, Key Vault, Resource Groups, Container Registry...).
+      - **Custom topics**: your applications publish events.
+      - **Domains**: many topics under one endpoint, for multi-tenant scenarios.
+      - **Partner topics**: events from SaaS partners.
+  - id: eg-push-vs-queue
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/service-bus-messaging/compare-messaging-services
+    question: |-
+      Which scenario is the best fit for **Event Grid** rather than Service Bus?
+    answers:
+      - id: a
+        text: Processing payment commands exactly in order per customer
+        why: |-
+          Ordered command processing needs Service Bus sessions. Event Grid does not guarantee ordering.
+      - id: b
+        text: Holding work items until a consumer pulls them hours later
+        why: |-
+          Durable queuing with pull consumers is Service Bus's job. Event Grid pushes events and retries for up to 24 hours by default.
+      - id: c
+        text: Reacting to "a blob was created" in several handlers
+        correct: true
+        why: |-
+          Event Grid is built for discrete notifications that something happened, pushed to many subscribers with filtering. Blob created is a classic system event.
+      - id: d
+        text: Transactional send and complete across two queues
+        why: |-
+          Transactions are a Service Bus feature. Event Grid has no transactional semantics.
+    explanation: |-
+      Rule of thumb:
+
+      - **Event Grid**: reactive, discrete events ("something happened"), push delivery, fan-out, filters, at-least-once, no ordering.
+      - **Service Bus**: enterprise messaging, commands and work items, pull, ordering with sessions, transactions, DLQ.
+      - **Event Hubs** (out of AI-200 scope): high-volume telemetry streams.
+  - id: eg-schema-fields
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/event-grid/event-schema
+    question: |-
+      In the **Event Grid event schema**, which field identifies **what happened** so that handlers can route on it, for example `Microsoft.Storage.BlobCreated`?
+    answers:
+      - id: a
+        text: "`subject`"
+        why: |-
+          `subject` is the publisher-defined path of the event's target, such as `/blobServices/default/containers/docs/blobs/a.pdf`.
+      - id: b
+        text: "`topic`"
+        why: |-
+          `topic` is the full resource path of the event source. All events from a storage account share it.
+      - id: c
+        text: "`dataVersion`"
+        why: |-
+          `dataVersion` is the schema version of the `data` object, set by the publisher.
+      - id: d
+        text: "`eventType`"
+        correct: true
+        why: |-
+          `eventType` names one of the registered event types for the source, such as `Microsoft.Storage.BlobCreated` or `Microsoft.Storage.BlobDeleted`.
+    explanation: |-
+      Event Grid schema fields: `id`, `topic`, `subject`, `eventType`, `eventTime`, `data`, `dataVersion`, `metadataVersion`. In **CloudEvents 1.0** the equivalents are `id`, `source`, `subject`, `type`, `time`, `data`. Filters can match event types and subject prefixes/suffixes.
+  - id: eg-handlers
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/event-grid/event-handlers
+    question: |-
+      Which of these is **not** a supported Event Grid event handler (destination)?
+    answers:
+      - id: a
+        text: An Azure Functions function
+        why: |-
+          Functions are a first-class handler, with a dedicated Event Grid trigger.
+      - id: b
+        text: An Azure Service Bus queue or topic
+        why: |-
+          Service Bus is a supported handler, often used to buffer events for pull-based processing.
+      - id: c
+        text: An Azure Cosmos DB container
+        correct: true
+        why: |-
+          Cosmos DB is not an Event Grid handler. To store events in Cosmos DB, route them to a Function or webhook that writes them.
+      - id: d
+        text: A webhook (HTTPS endpoint)
+        why: |-
+          Webhooks are the generic handler type, including your own APIs and Logic Apps.
+    explanation: |-
+      Event Grid handlers: webhooks, Azure Functions, Service Bus queues and topics, Storage queues, Event Hubs, Relay hybrid connections, and Logic Apps / Automation through webhooks. Delivery to Azure handlers can use a managed identity on the topic.
+  - id: eg-publish-auth
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/event-grid/security-authentication
+    question: |-
+      An app publishes events to a **custom topic** using a managed identity instead of an access key. Which role does the identity need on the topic?
+    answers:
+      - id: a
+        text: EventGrid Data Sender
+        correct: true
+        why: |-
+          EventGrid Data Sender allows publishing events to a topic or domain with Microsoft Entra authentication.
+      - id: b
+        text: EventGrid Contributor
+        why: |-
+          Contributor manages Event Grid resources (topics, subscriptions). It is a control plane role and broader than needed for publishing.
+      - id: c
+        text: Azure Service Bus Data Sender
+        why: |-
+          That role is for Service Bus entities. It has no effect on Event Grid topics.
+      - id: d
+        text: Reader
+        why: |-
+          Reader allows viewing resources only. It does not grant publish rights.
+    explanation: |-
+      Publishing to Event Grid can use the topic **access key** (`aeg-sas-key` header), a SAS token, or **Microsoft Entra ID** with the **EventGrid Data Sender** role. Many organizations disable local auth so only Entra identities can publish.
+  - id: eg-cloudevents
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/event-grid/cloud-event-schema
+    question: |-
+      Your organization wants events in a **vendor-neutral, open standard** format so the same handlers can work with other clouds and tools. Which event schema should the topic use?
+    answers:
+      - id: a
+        text: The Event Grid event schema
+        why: |-
+          It is Event Grid's own proprietary schema. It works well in Azure but is not an open standard.
+      - id: b
+        text: A custom input schema with field mappings
+        why: |-
+          Custom mappings help ingest events in your own format, but they do not make the format a standard.
+      - id: c
+        text: The Azure Monitor common alert schema
+        why: |-
+          That schema is for Azure Monitor alerts, not general event publishing.
+      - id: d
+        text: CloudEvents 1.0
+        correct: true
+        why: |-
+          CloudEvents is a CNCF specification for describing events in a common way. Event Grid supports it natively for input and output.
+    explanation: |-
+      Event Grid supports three input schemas on custom topics: **Event Grid schema**, **CloudEvents 1.0**, and **custom input schema**. Event Grid namespaces (with MQTT and pull delivery) use CloudEvents. Choose the schema when creating the topic.
+  - id: eg-subject-filter
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/event-grid/event-filtering
+    question: |-
+      A Function should run only for **`.pdf` files** uploaded to the `docs` container. Which event subscription filter does that?
+    answers:
+      - id: a
+        text: "Subject prefix `.../containers/docs/`, suffix `.pdf`"
+        correct: true
+        why: |-
+          Blob event subjects look like `/blobServices/default/containers/<container>/blobs/<name>`. Combining a prefix and a suffix filter matches PDFs in that container only.
+      - id: b
+        text: "Event type `Microsoft.Storage.BlobCreated` and nothing else"
+        why: |-
+          This matches every created blob in every container of the account, not just PDFs in `docs`.
+      - id: c
+        text: "Subject begins with `docs/` and ends with `*.pdf`"
+        why: |-
+          Subject filters are literal prefix/suffix matches, not wildcard patterns, and the subject does not start with `docs/`.
+      - id: d
+        text: "An advanced filter on `data.contentType` equal to `pdf`"
+        why: |-
+          Content type values look like `application/pdf`, and the filter would not restrict the container.
+    explanation: |-
+      Event subscription filters:
+
+      - **event types** (e.g. `Microsoft.Storage.BlobCreated`);
+      - **subject begins with / ends with** (literal strings, optionally case-sensitive);
+      - **advanced filters** on `data` fields and other properties (`NumberGreaterThan`, `StringContains`, `StringIn`, `IsNotNull`...).
+
+      Filtering at the subscription avoids invoking handlers for irrelevant events.
+  - id: eg-retry-defaults
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/event-grid/delivery-and-retry
+    question: |-
+      A webhook handler is down. With the **default** retry policy, how long does Event Grid keep trying to deliver an event?
+    answers:
+      - id: a
+        text: 5 attempts within 1 minute
+        why: |-
+          The defaults are far more patient than that. Event Grid uses exponential backoff over a long period.
+      - id: b
+        text: Forever, until the handler comes back
+        why: |-
+          Retries are bounded by a maximum number of attempts and an event time to live.
+      - id: c
+        text: Up to 30 attempts or 24 hours, whichever comes first
+        correct: true
+        why: |-
+          By default Event Grid retries up to **30** times with exponential backoff, within an event time to live of **1,440 minutes (24 hours)**.
+      - id: d
+        text: 10 attempts, then the message goes to the Service Bus DLQ
+        why: |-
+          10 attempts is Service Bus's default max delivery count. Event Grid dead-letters to Blob Storage, and only if configured.
+    explanation: |-
+      Event Grid delivery is **at-least-once** with exponential backoff. Configure per subscription: `maxDeliveryAttempts` (1–30) and `eventTimeToLiveInMinutes` (1–1440). When retries are exhausted, the event is dropped unless **dead-lettering** to a Blob container is configured.
+  - id: eg-publish-custom
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/event-grid/post-to-custom-topic
+    question: |-
+      An app publishes events to a custom topic over HTTP using the **topic access key**. Which header carries the key?
+    answers:
+      - id: a
+        text: "`Authorization: Bearer <key>`"
+        why: |-
+          Bearer tokens are used with Microsoft Entra authentication. An access key is not a bearer token.
+      - id: b
+        text: "`aeg-sas-key: <key>`"
+        correct: true
+        why: |-
+          Event Grid custom topics accept the access key in the `aeg-sas-key` header (or a SAS token in `aeg-sas-token`).
+      - id: c
+        text: "`Ocp-Apim-Subscription-Key: <key>`"
+        why: |-
+          That header is used by Azure AI services and API Management, not by Event Grid.
+      - id: d
+        text: "`x-ms-eventgrid-key: <key>`"
+        why: |-
+          This header name does not exist. The documented header is `aeg-sas-key`.
+    explanation: |-
+      Publishing with the REST API: `POST https://<topic>.<region>-1.eventgrid.azure.net/api/events` with a JSON array of events. Authentication: `aeg-sas-key` (access key), `aeg-sas-token` (SAS), or `Authorization: Bearer` (Entra token with EventGrid Data Sender). The SDKs (`EventGridPublisherClient`) wrap this.
+  - id: eg-no-retry-codes
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/event-grid/delivery-and-retry
+    question: |-
+      A webhook returns **HTTP 400 Bad Request** for an event because the payload fails its validation. Dead-lettering is configured. What does Event Grid do?
+    answers:
+      - id: a
+        text: Retries with exponential backoff for 24 hours
+        why: |-
+          Event Grid does not retry errors that cannot be fixed by retrying, such as 400 Bad Request.
+      - id: b
+        text: Retries immediately up to 30 times
+        why: |-
+          Event Grid never retries immediately in a loop, and a 400 is not retried at all.
+      - id: c
+        text: Drops the event without a trace
+        why: |-
+          With dead-lettering configured, the event is kept in the dead-letter container instead of being dropped.
+      - id: d
+        text: Dead-letters it right away, with no retries
+        correct: true
+        why: |-
+          Some status codes, including 400 Bad Request and 413 Request Entity Too Large, are not retried. The event is dead-lettered (if configured) right away.
+    explanation: |-
+      Event Grid treats some failures as permanent and skips retries: for example **400 Bad Request** and **413 Request Entity Too Large** (and some others depending on the endpoint type). Transient failures such as 503 or timeouts are retried with backoff. Return 4xx only for truly invalid events; use 5xx or 429 when you want a retry.
+  - id: eg-servicebus-handler
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/event-grid/event-handlers
+    question: |-
+      Blob-created events must be processed by workers that are **sometimes offline for maintenance for several days**. Events must not be lost. What is the best design?
+    answers:
+      - id: a
+        text: Route events to a Service Bus queue and let workers pull from it
+        correct: true
+        why: |-
+          Service Bus buffers events durably for as long as the message TTL allows, and workers pull at their own pace when they come back.
+      - id: b
+        text: Point Event Grid directly at the workers' webhook with max retries
+        why: |-
+          Event Grid retries for at most 24 hours. After a multi-day outage, events would be dropped or dead-lettered.
+      - id: c
+        text: Have the workers poll the storage account for new blobs
+        why: |-
+          Polling is inefficient and loses the benefits of events (filters, fan-out, no scanning).
+      - id: d
+        text: Increase the event time to live to 7 days
+        why: |-
+          The event TTL is capped at 1,440 minutes (24 hours), so it cannot cover several days.
+    explanation: |-
+      A common pattern: **Event Grid → Service Bus queue/topic → consumers**. Event Grid handles fan-out and filtering; Service Bus provides durable buffering, pull-based consumption, DLQ and ordering if needed. Use a managed identity on the Event Grid subscription for delivery to Service Bus.
+  - id: eg-delivery-identity
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/event-grid/managed-service-identity
+    question: |-
+      An Event Grid subscription delivers events to a Service Bus queue. Security wants delivery to use **no keys or connection strings**. What should you configure?
+    answers:
+      - id: a
+        text: The Service Bus connection string in the subscription's delivery properties
+        why: |-
+          A connection string is a shared secret, which the requirement forbids.
+      - id: b
+        text: Webhook delivery to the Service Bus REST endpoint
+        why: |-
+          It would still need a SAS token for authentication, and the native Service Bus handler is the right choice.
+      - id: c
+        text: Anonymous access on the Service Bus queue
+        why: |-
+          Service Bus does not allow anonymous sending.
+      - id: d
+        text: A managed identity on the topic with Data Sender on the queue
+        correct: true
+        why: |-
+          Enable a managed identity on the system or custom topic, grant it **Azure Service Bus Data Sender** on the queue, and configure the subscription to deliver with that identity.
+    explanation: |-
+      **Managed identity delivery**: the topic's system- or user-assigned identity authenticates to the destination (Service Bus, Event Hubs, Storage queues), and also to the dead-letter storage account. Grant data-plane roles on each destination, and the event subscription uses `deliveryWithResourceIdentity`.
+  - id: eg-idempotency
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/event-grid/delivery-and-retry
+    question: |-
+      A handler that charges a customer occasionally receives the **same event twice** and charges twice. What is the correct way to deal with this?
+    answers:
+      - id: a
+        text: Configure exactly-once delivery on the subscription
+        why: |-
+          Event Grid offers at-least-once delivery. There is no exactly-once option.
+      - id: b
+        text: Make the handler idempotent on the event `id`
+        correct: true
+        why: |-
+          Duplicates are expected with at-least-once delivery. Record processed event IDs (or use a business key) and skip ones already handled.
+      - id: c
+        text: Set max delivery attempts to 1
+        why: |-
+          Fewer retries reduce duplicates from retries but cause lost events on any transient failure. Duplicates can still occur.
+      - id: d
+        text: Enable batching so events arrive together
+        why: |-
+          Batching changes how events are grouped per request, not whether an event can be delivered twice.
+    explanation: |-
+      Event Grid guarantees **at-least-once** delivery and does not guarantee order. Design handlers to be idempotent: store the event `id` in a processed table (with TTL), use upserts, or derive operations from business keys.
+  - id: eg-handshake-manual
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/event-grid/webhook-event-delivery
+    question: |-
+      You create a subscription to a **third-party webhook** that you cannot modify to echo the validation code. How can the subscription still be validated?
+    answers:
+      - id: a
+        text: Disable validation on the subscription
+        why: |-
+          Event Grid always validates webhook endpoints (except Azure handlers like Functions). There is no switch to turn it off.
+      - id: b
+        text: Return 200 OK from a proxy without the code
+        why: |-
+          Without the code or the URL handshake, validation fails. A bare 200 is not accepted.
+      - id: c
+        text: GET the `validationUrl` from the event
+        correct: true
+        why: |-
+          The validation event includes a `validationUrl`. A manual GET to that URL (within the time limit) completes the handshake without changing the endpoint.
+      - id: d
+        text: Use the Service Bus handler instead
+        why: |-
+          That would validate trivially, but it changes the destination. The requirement is to deliver to the third-party webhook.
+    explanation: |-
+      Webhook validation options:
+
+      - **synchronous**: the endpoint returns `{"validationResponse": "<validationCode>"}`;
+      - **asynchronous (manual)**: someone sends a GET request to the `validationUrl` within 10 minutes.
+
+      Azure Functions with the Event Grid trigger, Logic Apps and Automation handle validation automatically.
+  - id: eg-batching
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/event-grid/delivery-and-retry
+    question: |-
+      A webhook receives a high volume of events, one HTTP request per event, and spends most of its time on request overhead. What Event Grid feature reduces the number of requests?
+    answers:
+      - id: a
+        text: Batched delivery on the event subscription
+        correct: true
+        why: |-
+          Batched delivery sends several events per HTTP request, controlled by `maxEventsPerBatch` and `preferredBatchSizeInKilobytes`. The handler must accept an array.
+      - id: b
+        text: Advanced filters that drop every second event
+        why: |-
+          Dropping events loses data. Filtering is for relevance, not for request efficiency.
+      - id: c
+        text: A longer event time to live
+        why: |-
+          TTL affects how long retries continue. It does not group events.
+      - id: d
+        text: CloudEvents batch mode on the publisher
+        why: |-
+          Publishing in batches reduces publish calls, but delivery to the handler is configured separately on the subscription.
+    explanation: |-
+      **Batched delivery** is configured per event subscription. A batch either succeeds or fails as a whole (retries resend the whole batch), so handlers should be idempotent. Event Grid always delivers events as a JSON array, so the handler code changes little.
+  - id: eg-keyvault-near-expiry
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/event-grid/event-schema-key-vault
+    question: |-
+      You want to **rotate a secret automatically** about 30 days before it expires, using a Function. Which event source and type should trigger the rotation?
+    answers:
+      - id: a
+        text: An Azure Monitor alert on the vault's `Availability` metric
+        why: |-
+          Availability measures the vault's service health. It says nothing about the expiry of individual secrets.
+      - id: b
+        text: A timer-triggered Function that lists every secret daily
+        why: |-
+          It works, but it polls. The event-driven option avoids scanning and reacts at the right moment.
+      - id: c
+        text: The Key Vault system topic, `SecretNewVersionCreated`
+        why: |-
+          This fires after a rotation has happened. It cannot trigger the rotation itself.
+      - id: d
+        text: The Key Vault system topic, `Microsoft.KeyVault.SecretNearExpiry`
+        correct: true
+        why: |-
+          Key Vault publishes `SecretNearExpiry` 30 days before a secret's expiration date. An Event Grid subscription can trigger the rotation Function.
+    explanation: |-
+      Key Vault Event Grid events include `SecretNewVersionCreated`, `SecretNearExpiry`, `SecretExpired` (and the same for keys and certificates). The rotation pattern: **SecretNearExpiry → Function → create new credential → set new secret version**. Secrets need an expiration date for near-expiry events to fire.
+  - id: eg-domains
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/event-grid/concepts
+    question: |-
+      A SaaS platform has **thousands of tenants**, and each tenant subscribes to its own events. You want **one endpoint** to publish to, with per-tenant access control. Which Event Grid feature is designed for this?
+    answers:
+      - id: a
+        text: One custom topic per tenant, each with its own endpoint
+        why: |-
+          It works for a few tenants, but managing thousands of topics and endpoints in the publisher is exactly what the alternative avoids.
+      - id: b
+        text: An event domain with a domain topic per tenant
+        correct: true
+        why: |-
+          Event domains group many topics under one publishing endpoint. Each event names its domain topic, and access can be granted per domain topic.
+      - id: c
+        text: A single system topic with advanced filters per tenant
+        why: |-
+          System topics are for Azure service events, not for your own tenants' events.
+      - id: d
+        text: Partner topics registered for each tenant
+        why: |-
+          Partner topics bring events from SaaS partners into Azure. They are not a multi-tenant publishing model for your platform.
+    explanation: |-
+      **Event domains**: one endpoint, many **domain topics** (up to 100,000), with fine-grained RBAC per topic. Publishers specify the topic in each event. Subscribers create event subscriptions on their own domain topic or, as an admin, on the whole domain.

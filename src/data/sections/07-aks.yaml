@@ -5,6 +5,8 @@ title: Azure Kubernetes Service
 summary: Troubleshooting pods, workload identity, probes
 questions:
   - id: aks-crashloop
+    difficulty: medium
+    article: https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/
     question: |-
       After a deployment, the `rag-api-7d9f` pod is in `CrashLoopBackOff`. The container starts and crashes within a few seconds, so by the time you look, a new container is already starting.
 
@@ -45,6 +47,8 @@ questions:
 
       In Azure, the same logs land in Log Analytics in the `ContainerLogV2` table when Container Insights is enabled.
   - id: aks-workload-identity
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/aks/workload-identity-overview
     question: |-
       A pod on AKS must read secrets from Key Vault **without any stored credentials**. You have already enabled the OIDC issuer and workload identity on the cluster, created a user-assigned managed identity with the Key Vault Secrets User role, and annotated the `rag-api` service account with the identity's client ID.
 
@@ -84,6 +88,8 @@ questions:
 
       In code, `DefaultAzureCredential` picks up the projected token through `WorkloadIdentityCredential`.
   - id: aks-readiness-probe
+    difficulty: medium
+    article: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
     question: |-
       A model API on AKS needs about 40 seconds after start to load the model into memory. During a rolling update, users get HTTP 503 errors because traffic reaches new pods before they are ready, even though the process is already running.
 
@@ -124,3 +130,468 @@ questions:
       ```
 
       Classic mistake: a liveness probe that starts too early restarts a slow-loading container forever, which ends in `CrashLoopBackOff`.
+  - id: aks-get-credentials
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/aks/learn/quick-kubernetes-deploy-cli
+    question: |-
+      You just created an AKS cluster named `aks-ai` in resource group `rg-ai`. Which command configures `kubectl` on your machine to talk to it?
+    answers:
+      - id: a
+        text: "`kubectl config use-context aks-ai`"
+        why: |-
+          This only switches to a context that already exists in your kubeconfig. The cluster's context has not been added yet.
+      - id: b
+        text: "`az aks get-credentials -g rg-ai -n aks-ai`"
+        correct: true
+        why: |-
+          It downloads the cluster's credentials and merges a context into `~/.kube/config`, so `kubectl` commands target the cluster.
+      - id: c
+        text: "`az account set --subscription aks-ai`"
+        why: |-
+          `az account set` selects the active Azure subscription. It does not configure kubectl for a cluster.
+      - id: d
+        text: "`az aks connect -g rg-ai -n aks-ai`"
+        why: |-
+          There is no `az aks connect` command for this. The supported command is `get-credentials`.
+    explanation: |-
+      `az aks get-credentials` writes a kubeconfig entry for the cluster. With Microsoft Entra integration, kubectl then signs you in through `kubelogin`. `--admin` gets the local admin credentials (if local accounts are not disabled), which should be avoided in production.
+  - id: aks-service-loadbalancer
+    difficulty: easy
+    article: https://kubernetes.io/docs/concepts/services-networking/service/
+    question: |-
+      A Deployment runs your API pods on AKS. You want to expose it on a **public IP address** with the simplest built-in Kubernetes object. Which Service type do you use?
+    answers:
+      - id: a
+        text: "`ClusterIP`"
+        why: |-
+          `ClusterIP` (the default) is reachable only from inside the cluster.
+      - id: b
+        text: "`NodePort`"
+        why: |-
+          `NodePort` opens a port on every node, but AKS nodes normally have no public IPs. It is not how you expose a service publicly on AKS.
+      - id: c
+        text: "`ExternalName`"
+        why: |-
+          `ExternalName` maps a service name to an external DNS name. It does not expose your pods at all.
+      - id: d
+        text: "`LoadBalancer`"
+        correct: true
+        why: |-
+          On AKS a `LoadBalancer` Service provisions an Azure Load Balancer rule and a public IP that forwards traffic to the pods.
+    explanation: |-
+      Kubernetes Service types:
+
+      - **ClusterIP**: internal virtual IP (default).
+      - **NodePort**: a port on each node.
+      - **LoadBalancer**: a cloud load balancer; on AKS an Azure Load Balancer with a public (or internal, via annotation) IP.
+      - **ExternalName**: DNS alias.
+
+      For HTTP routing by host or path, use an ingress controller such as the AKS application routing add-on.
+  - id: aks-configmap
+    difficulty: easy
+    article: https://kubernetes.io/docs/concepts/configuration/configmap/
+    question: |-
+      You need to pass **non-sensitive** configuration, such as the name of the embedding model, to pods without rebuilding the image. Which Kubernetes object is designed for this?
+    answers:
+      - id: a
+        text: A ConfigMap
+        correct: true
+        why: |-
+          ConfigMaps hold non-confidential key-value data that pods consume as environment variables, command arguments or mounted files.
+      - id: b
+        text: A Secret
+        why: |-
+          Secrets are meant for sensitive values such as passwords and keys. Plain configuration belongs in a ConfigMap.
+      - id: c
+        text: A PersistentVolumeClaim
+        why: |-
+          A PVC requests storage for data. It is not a mechanism for configuration values.
+      - id: d
+        text: A Namespace annotation
+        why: |-
+          Annotations are metadata for tools. Pods do not read namespace annotations as configuration.
+    explanation: |-
+      **ConfigMap** for plain configuration, **Secret** for sensitive data (base64-encoded, not encrypted by default; on AKS prefer Key Vault with the Secrets Store CSI driver). Both can be exposed as environment variables (`envFrom`, `valueFrom`) or as files in a volume.
+  - id: aks-imagepullbackoff
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/aks/cluster-container-registry-integration
+    question: |-
+      After a deployment, `kubectl get pods` shows the status **`ImagePullBackOff`**. Which of these is the most likely cause?
+    answers:
+      - id: a
+        text: The container ran out of memory at runtime
+        why: |-
+          Memory problems show up as `OOMKilled` after the container has started. Here the image was never pulled.
+      - id: b
+        text: The readiness probe is failing on startup
+        why: |-
+          A failing readiness probe leaves the pod `Running` but not ready. The image must already be pulled for probes to run.
+      - id: c
+        text: A wrong tag or missing registry pull rights
+        correct: true
+        why: |-
+          The kubelet could not pull the image, typically because the tag does not exist, the name is misspelled, or the cluster lacks AcrPull on the registry.
+      - id: d
+        text: The cluster has no free CPU for the pod
+        why: |-
+          Insufficient resources keep the pod `Pending` before scheduling. Image pulls happen after the pod is placed on a node.
+    explanation: |-
+      Common pod states when troubleshooting:
+
+      - **Pending**: not scheduled (insufficient CPU/memory, node selectors, taints).
+      - **ImagePullBackOff / ErrImagePull**: image name/tag wrong or registry auth missing.
+      - **CrashLoopBackOff**: container starts and exits repeatedly.
+      - **OOMKilled**: exceeded its memory limit.
+
+      `kubectl describe pod <name>` shows the events with the exact reason.
+  - id: aks-deployment-replicas
+    difficulty: easy
+    article: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+    question: |-
+      You want Kubernetes to always keep **three copies** of your API pod running and replace them if a node fails. Which object and field do you use?
+    answers:
+      - id: a
+        text: "A Pod with `restartPolicy: Always`"
+        why: |-
+          A bare Pod restarts its containers on the same node, but if the node dies the Pod is gone. And it is only one copy.
+      - id: b
+        text: "A Service with `replicas: 3`"
+        why: |-
+          Services route traffic to pods. They have no `replicas` field and do not create pods.
+      - id: c
+        text: "A ConfigMap with `instances: 3`"
+        why: |-
+          ConfigMaps hold configuration data for pods. They do not manage pod lifecycles.
+      - id: d
+        text: "A Deployment with `replicas: 3`"
+        correct: true
+        why: |-
+          A Deployment manages a ReplicaSet that keeps the desired number of pods running, reschedules them on failure and handles rolling updates.
+    explanation: |-
+      **Deployment** → **ReplicaSet** → **Pods**. The Deployment declares the desired state (`replicas`, pod template) and performs rolling updates with `maxSurge` / `maxUnavailable`. Roll back with `kubectl rollout undo deployment/<name>`.
+  - id: aks-container-insights
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-monitor/containers/container-insights-overview
+    question: |-
+      You want AKS container **stdout/stderr logs** and node and pod performance metrics collected into a Log Analytics workspace for KQL queries. What should you enable?
+    answers:
+      - id: a
+        text: Container insights (the monitoring add-on) for the cluster
+        correct: true
+        why: |-
+          Container insights deploys the Azure Monitor agent to collect container logs (`ContainerLogV2`) and inventory and performance data into Log Analytics.
+      - id: b
+        text: The Azure Activity Log export to the workspace
+        why: |-
+          The Activity Log records control plane operations on the AKS resource, not container output.
+      - id: c
+        text: The cluster autoscaler with verbose logging
+        why: |-
+          The autoscaler scales node pools. Its logs say nothing about your application's output.
+      - id: d
+        text: Application Insights availability tests on the cluster
+        why: |-
+          Availability tests probe a URL from outside. They do not collect container logs or node metrics.
+    explanation: |-
+      **Container insights** collects:
+
+      - container logs into **`ContainerLogV2`**;
+      - Kubernetes inventory (`KubePodInventory`, `KubeEvents`, `KubeNodeInventory`);
+      - performance data (`Perf`, `InsightsMetrics`).
+
+      Enable it with `az aks enable-addons --addons monitoring` (or at creation). Control plane logs (API server, etc.) need diagnostic settings instead.
+  - id: aks-pending-pod
+    difficulty: medium
+    article: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+    question: |-
+      A new pod stays in **`Pending`**. `kubectl describe pod` shows: `0/3 nodes are available: 3 Insufficient memory`. The pod requests `memory: 16Gi`, and each node has 8 GiB. What fixes it?
+    answers:
+      - id: a
+        text: Restart the kubelet on every node
+        why: |-
+          The kubelet is fine. The scheduler correctly reports that no node has enough allocatable memory.
+      - id: b
+        text: Lower the request or add a bigger node pool
+        correct: true
+        why: |-
+          The scheduler places pods based on **requests**. Either reduce the request if the app does not need 16 GiB, or add nodes large enough to fit it.
+      - id: c
+        text: Increase the pod's memory limit to 32Gi
+        why: |-
+          Limits cap usage at runtime. Raising the limit does not reduce the request, so the pod still cannot be scheduled.
+      - id: d
+        text: Delete and recreate the Deployment
+        why: |-
+          The new pod would request the same 16 GiB and hit the same scheduling error.
+    explanation: |-
+      **Requests** are what the scheduler reserves; **limits** are the runtime ceiling. A pod whose request exceeds any node's allocatable capacity stays Pending forever. Note that the cluster autoscaler only adds nodes of existing node pool sizes, so it cannot help if a single node is too small.
+  - id: aks-oomkilled
+    difficulty: medium
+    article: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+    question: |-
+      A pod restarts repeatedly. `kubectl describe pod` shows **`Last State: Terminated, Reason: OOMKilled, Exit Code: 137`**. What is happening?
+    answers:
+      - id: a
+        text: The image could not be pulled from the registry
+        why: |-
+          Image pull errors appear as `ErrImagePull` / `ImagePullBackOff`, before the container ever runs.
+      - id: b
+        text: The liveness probe killed the container
+        why: |-
+          Liveness failures restart the container, but the reason would show probe failures in events, not OOMKilled.
+      - id: c
+        text: The container exceeded its memory limit
+        correct: true
+        why: |-
+          `OOMKilled` with exit code 137 means the kernel killed the process for using more memory than its limit. Raise the limit or reduce memory use.
+      - id: d
+        text: The node was drained for an upgrade
+        why: |-
+          A drain evicts pods gracefully and they are rescheduled. The status would not be OOMKilled.
+    explanation: |-
+      Exit code **137** = killed by SIGKILL (128 + 9), typically by the OOM killer when the container exceeds its **memory limit**. CPU limits never kill containers; they throttle them. Model-serving containers often need generous memory limits because model weights are loaded into RAM.
+  - id: aks-logs-previous
+    difficulty: medium
+    article: https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/
+    question: |-
+      A container is in **CrashLoopBackOff**. `kubectl logs <pod>` shows nothing useful because the current container has just restarted. Which command shows the output of the container that **crashed**?
+    answers:
+      - id: a
+        text: "`kubectl logs <pod> --previous`"
+        correct: true
+        why: |-
+          `--previous` (`-p`) prints the logs of the previous container instance, which is the one that crashed.
+      - id: b
+        text: "`kubectl get events --watch`"
+        why: |-
+          Events show what Kubernetes did (back-off, restart), not what the application printed before dying.
+      - id: c
+        text: "`kubectl top pod <pod>`"
+        why: |-
+          `top` shows current CPU and memory usage. It does not show logs.
+      - id: d
+        text: "`kubectl exec <pod> -- cat /var/log/app.log`"
+        why: |-
+          The container keeps crashing, so exec often fails, and the crashed instance's filesystem is gone.
+    explanation: |-
+      Debugging toolkit:
+
+      - `kubectl get pods` - status and restarts;
+      - `kubectl describe pod <pod>` - events, last state, exit code;
+      - `kubectl logs <pod> [-c container] [--previous]` - output;
+      - `kubectl get events --sort-by=.lastTimestamp` - cluster events;
+      - `kubectl exec -it <pod> -- sh` - shell into a running container.
+  - id: aks-hpa-vs-ca
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/aks/concepts-scale
+    question: |-
+      Under load, the **Horizontal Pod Autoscaler** adds API pods, but many new pods stay **Pending** because the nodes are full. What should you enable?
+    answers:
+      - id: a
+        text: A higher `maxReplicas` on the HPA
+        why: |-
+          More replicas would create more Pending pods. The bottleneck is node capacity, not the pod count limit.
+      - id: b
+        text: The cluster autoscaler on the node pool
+        correct: true
+        why: |-
+          The cluster autoscaler watches for pods that cannot be scheduled and adds nodes to the pool (within min/max), then removes underused nodes later.
+      - id: c
+        text: The Vertical Pod Autoscaler in auto mode
+        why: |-
+          VPA adjusts the requests of individual pods. It cannot create node capacity, so Pending pods would remain.
+      - id: d
+        text: A PodDisruptionBudget for the Deployment
+        why: |-
+          PDBs limit voluntary evictions during maintenance. They do not add capacity.
+    explanation: |-
+      Two levels of scaling on AKS:
+
+      - **HPA** (pods): scales replicas based on CPU, memory or custom metrics; requires resource **requests** to compute utilization. KEDA extends it to event sources.
+      - **Cluster autoscaler** (nodes): adds nodes when pods are Pending and removes idle ones: `az aks update --enable-cluster-autoscaler --min-count 2 --max-count 10`.
+  - id: aks-csi-keyvault
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/aks/csi-secrets-store-driver
+    question: |-
+      Pods need the OpenAI API key that is stored in **Azure Key Vault**, mounted as a file, without copying it into a Kubernetes Secret manually. What should you use?
+    answers:
+      - id: a
+        text: A ConfigMap that references the Key Vault secret URI
+        why: |-
+          ConfigMaps hold literal values. Kubernetes does not resolve Key Vault URIs inside them.
+      - id: b
+        text: The ACR admin user to fetch the secret during image build
+        why: |-
+          Baking secrets into images exposes them to anyone who can pull the image. And ACR credentials have nothing to do with Key Vault.
+      - id: c
+        text: An init container running `az keyvault secret show` with a stored password
+        why: |-
+          It works only by storing yet another credential in the cluster, which defeats the purpose.
+      - id: d
+        text: The Key Vault provider for the Secrets Store CSI Driver
+        correct: true
+        why: |-
+          The AKS add-on mounts Key Vault secrets as files via a `SecretProviderClass`, authenticating with workload identity, and can also sync them to Kubernetes Secrets.
+    explanation: |-
+      Enable it with `az aks enable-addons --addons azure-keyvault-secrets-provider`. Define a `SecretProviderClass` listing the vault and objects, mount it as a CSI volume, and authenticate with **workload identity** (recommended). Optional auto-rotation re-reads secrets periodically.
+  - id: aks-requests-for-hpa
+    difficulty: medium
+    article: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+    question: |-
+      You created an HPA targeting 70% CPU utilization. `kubectl get hpa` shows the target as **`<unknown>/70%`**, and it never scales. The metrics server is running. What is the most likely cause?
+    answers:
+      - id: a
+        text: The pods have no CPU request defined
+        correct: true
+        why: |-
+          Utilization is computed as a percentage of the **request**. Without a CPU request, the HPA cannot compute utilization and shows `<unknown>`.
+      - id: b
+        text: The Deployment has fewer than three replicas
+        why: |-
+          The HPA works with any starting replica count, including one.
+      - id: c
+        text: The cluster autoscaler is disabled
+        why: |-
+          The cluster autoscaler manages nodes. The HPA reads pod metrics independently of it.
+      - id: d
+        text: The pods have a CPU limit set
+        why: |-
+          Limits are allowed and common. The missing piece is the request, not the presence of a limit.
+    explanation: |-
+      HPA resource metrics need:
+
+      1. the metrics server (enabled on AKS by default);
+      2. **resource requests** on the containers, since utilization = usage / request.
+
+      `kubectl autoscale deployment api --cpu-percent=70 --min=2 --max=10` creates a basic HPA.
+  - id: aks-wi-setup
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/aks/workload-identity-overview
+    question: |-
+      You enabled the OIDC issuer and workload identity on AKS, created a user-assigned managed identity and a Kubernetes service account. Pods using `DefaultAzureCredential` still fail to get tokens. Which step **links** the two identities?
+    answers:
+      - id: a
+        text: Assign AcrPull to the managed identity on the cluster's ACR
+        why: |-
+          AcrPull controls image pulls by the kubelet. It does not let pods exchange service account tokens for Entra tokens.
+      - id: b
+        text: Store the identity's client secret in a Kubernetes Secret
+        why: |-
+          Managed identities have no client secret, and avoiding secrets is the whole point of workload identity.
+      - id: c
+        text: A federated identity credential for the service account
+        correct: true
+        why: |-
+          The federated identity credential trusts tokens issued by the cluster's OIDC issuer for `system:serviceaccount:<ns>:<name>`. Without it, Entra rejects the token exchange.
+      - id: d
+        text: Enable the system-assigned identity on every node
+        why: |-
+          Node identities are shared by all pods on the node, which workload identity is designed to avoid. They do not complete the federation.
+    explanation: |-
+      Workload identity setup:
+
+      1. `az aks update --enable-oidc-issuer --enable-workload-identity`.
+      2. Create a user-assigned managed identity and grant it roles on the target resources.
+      3. Create a service account annotated with `azure.workload.identity/client-id`.
+      4. **Create a federated identity credential** (issuer = cluster OIDC URL, subject = `system:serviceaccount:<ns>:<sa>`).
+      5. Label pods with `azure.workload.identity/use: "true"` and use the service account.
+  - id: aks-gpu-taint
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/aks/manage-node-pools
+    question: |-
+      You added a **GPU node pool** with the taint `sku=gpu:NoSchedule`. Inference pods must run there, and nothing else should. The inference pods are still being scheduled on regular nodes. What must the inference pod spec include?
+    answers:
+      - id: a
+        text: A toleration for the taint, nothing else
+        why: |-
+          A toleration **allows** scheduling on GPU nodes but does not **require** it. Pods can still land on regular nodes.
+      - id: b
+        text: A node selector or affinity for the GPU pool only
+        why: |-
+          Without a toleration for `sku=gpu:NoSchedule`, the pods cannot be scheduled on the tainted nodes at all and would stay Pending.
+      - id: c
+        text: A higher priority class than the other pods
+        why: |-
+          Priority affects preemption order, not which node pool is used.
+      - id: d
+        text: A toleration plus a node selector for the pool
+        correct: true
+        why: |-
+          The taint keeps other pods away; the toleration lets inference pods in; the node selector (for example on `agentpool`) forces them onto that pool.
+    explanation: |-
+      **Taints** repel pods; **tolerations** let pods ignore a taint; **node selectors / affinity** attract pods to nodes. To dedicate a pool: taint the pool, then give its workloads both a toleration and a selector. Add GPU node pools with `az aks nodepool add --node-taints sku=gpu:NoSchedule`.
+  - id: aks-entra-rbac
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/aks/manage-azure-rbac
+    question: |-
+      Developers should be able to **read pods and logs only in the `team-a` namespace**, managed through Microsoft Entra groups and Azure role assignments, without writing Kubernetes RoleBindings. The cluster has Entra integration. What do you use?
+    answers:
+      - id: a
+        text: Azure RBAC for Kubernetes, scoped to the namespace
+        correct: true
+        why: |-
+          With Azure RBAC enabled, assign **Azure Kubernetes Service RBAC Reader** to the group at the scope `<cluster id>/namespaces/team-a`. Access is managed entirely in Azure.
+      - id: b
+        text: The Contributor role on the AKS resource for the group
+        why: |-
+          Contributor manages the AKS resource and can fetch admin credentials. It is far too broad and not namespace-scoped.
+      - id: c
+        text: Distribute the cluster admin kubeconfig to the group
+        why: |-
+          Admin credentials give full control of every namespace, and they bypass Entra.
+      - id: d
+        text: Workload identity for each developer's laptop
+        why: |-
+          Workload identity is for pods authenticating to Azure. It does not control what users can do in the Kubernetes API.
+    explanation: |-
+      With **Azure RBAC for Kubernetes authorization** (`--enable-azure-rbac`), Azure role assignments control Kubernetes API access. Built-in roles: AKS RBAC Reader, Writer, Admin, Cluster Admin. They can be scoped to the cluster or a namespace. Users connect with `az aks get-credentials` and authenticate via `kubelogin`.
+  - id: aks-keda-addon
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/aks/keda-about
+    question: |-
+      Pods on AKS consume a Service Bus queue. You want them to **scale to zero** when the queue is empty and out based on queue length, using a managed AKS feature. What should you use?
+    answers:
+      - id: a
+        text: The HPA with a CPU target of 50 percent
+        why: |-
+          The HPA cannot scale to zero, and CPU does not reflect the backlog in the queue.
+      - id: b
+        text: The KEDA add-on with a Service Bus `ScaledObject`
+        correct: true
+        why: |-
+          The KEDA add-on watches the queue and drives scaling of the Deployment, including scaling from and to zero, based on message count.
+      - id: c
+        text: The cluster autoscaler with min count 0
+        why: |-
+          The cluster autoscaler scales nodes, not pods. It cannot decide that pods should exist based on queue length.
+      - id: d
+        text: A Kubernetes CronJob that starts workers every minute
+        why: |-
+          It polls on a timer regardless of the backlog and does not scale with queue length.
+    explanation: |-
+      Enable with `az aks update --enable-keda`. A **ScaledObject** links a Deployment to scalers (Service Bus, Storage queues, Kafka, Prometheus...). KEDA manages an HPA for 1→N and itself handles 0↔1. Authenticate scalers with workload identity through a `TriggerAuthentication`.
+  - id: aks-app-routing
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/aks/app-routing
+    question: |-
+      You need **host- and path-based HTTP routing** with TLS for several services on AKS, using a **managed ingress controller** so you do not have to install and patch NGINX yourself. What should you enable?
+    answers:
+      - id: a
+        text: One `LoadBalancer` Service per backend service
+        why: |-
+          Each Service gets its own IP, but there is no host or path routing and no managed TLS termination.
+      - id: b
+        text: "`NodePort` Services behind Azure Front Door"
+        why: |-
+          It can be made to work, but it is not a managed ingress controller in the cluster and adds complexity.
+      - id: c
+        text: The application routing add-on, with Ingress resources
+        correct: true
+        why: |-
+          The application routing add-on deploys a managed NGINX ingress controller, integrated with Azure DNS and Key Vault certificates. You define routing with standard Ingress resources.
+      - id: d
+        text: Kubernetes NetworkPolicies for each host name
+        why: |-
+          NetworkPolicies control which pods can talk to each other. They do not route HTTP requests.
+    explanation: |-
+      AKS **application routing add-on** (`az aks approuting enable`): a managed NGINX-based ingress controller, with optional integration for Azure DNS zones and TLS certificates from Key Vault. You then write normal `Ingress` objects with hosts, paths and TLS sections.

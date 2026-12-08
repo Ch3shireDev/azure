@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { sections } from '../lib/data'
 import { domains } from '../lib/domains'
+import { findArticle, headingSlugs } from '../lib/articles'
+import { DIFFICULTIES } from '../lib/types'
 
 const questions = sections.flatMap((s) => s.questions)
 
@@ -17,10 +19,14 @@ describe('quiz data (YAML)', () => {
     for (const d of domains) expect(sections.some((s) => s.domain === d.id)).toBe(true)
   })
 
-  it.each(sections.map((s) => [s.id, s] as const))('%s has 3 well-formed questions', (_, s) => {
+  it('has 300 questions in total', () => {
+    expect(questions).toHaveLength(300)
+  })
+
+  it.each(sections.map((s) => [s.id, s] as const))('%s has 20 well-formed questions', (_, s) => {
     expect(s.title.trim()).not.toBe('')
     expect(s.summary.trim()).not.toBe('')
-    expect(s.questions).toHaveLength(3)
+    expect(s.questions).toHaveLength(20)
     for (const q of s.questions) {
       expect(q.question.trim().length).toBeGreaterThan(20)
       expect(q.explanation.trim().length).toBeGreaterThan(100)
@@ -31,6 +37,32 @@ describe('quiz data (YAML)', () => {
       for (const a of q.answers) {
         expect(a.text.trim()).not.toBe('')
         expect(a.why.trim().length, `${q.id}/${a.id} needs a real explanation`).toBeGreaterThan(40)
+      }
+    }
+  })
+
+  it.each(sections.map((s) => [s.id, s] as const))('%s mixes easy, medium and hard', (_, s) => {
+    for (const q of s.questions) expect(DIFFICULTIES, q.id).toContain(q.difficulty)
+    for (const d of DIFFICULTIES) {
+      expect(s.questions.filter((q) => q.difficulty === d).length, `${s.id}: ${d}`).toBeGreaterThanOrEqual(4)
+    }
+  })
+
+  it('links every question to an article that exists', () => {
+    const slugCache = new Map<string, string[]>()
+    for (const q of questions) {
+      expect(q.article, `${q.id} has no article`).toBeTruthy()
+      const link = q.article!
+      if (/^https?:/.test(link)) {
+        expect(link, `${q.id}: external links must be https`).toMatch(/^https:\/\/[^\s]+$/)
+        continue
+      }
+      const [id, anchor] = link.split('#')
+      const article = findArticle(id)
+      expect(article, `${q.id}: unknown article ${id}`).toBeDefined()
+      if (anchor) {
+        if (!slugCache.has(id)) slugCache.set(id, headingSlugs(article!.body))
+        expect(slugCache.get(id), `${q.id}: no heading #${anchor} in ${id}`).toContain(anchor)
       }
     }
   })
@@ -89,6 +121,9 @@ describe('answer length bias', () => {
       const id = q.answers.find((a) => a.correct)!.id
       counts.set(id, (counts.get(id) ?? 0) + 1)
     }
-    for (const id of ['a', 'b', 'c', 'd']) expect(counts.get(id) ?? 0).toBeGreaterThanOrEqual(5)
+    // Roughly a quarter each: no letter below 20% of the questions.
+    for (const id of ['a', 'b', 'c', 'd']) {
+      expect(counts.get(id) ?? 0).toBeGreaterThanOrEqual(Math.floor(questions.length * 0.2))
+    }
   })
 })

@@ -1,46 +1,105 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Quiz } from './components/Quiz'
 import { AnswerReview } from './components/AnswerReview'
+import { DifficultyBadge } from './components/DifficultyBadge'
 import { Markdown } from './components/Markdown'
+import { articles, findArticle, type Article } from './lib/articles'
 import { sections, findSection } from './lib/data'
 import { domains } from './lib/domains'
-import { loadProgress, saveResult, type Progress } from './lib/progress'
+import {
+  loadDifficulty,
+  loadProgress,
+  loadSession,
+  resetAllProgress,
+  saveDifficulty,
+  saveResult,
+  type DifficultyFilter,
+  type Progress,
+} from './lib/progress'
 import { href, parseHash, useHash } from './lib/route'
 import { shuffle } from './lib/shuffle'
-import type { Question, Section } from './lib/types'
+import { DIFFICULTIES, type Question, type Section } from './lib/types'
 
-const MIX_SIZE = 15
+const MIX_SIZE = 20
+const allQuestions = sections.flatMap((s) => s.questions)
+const byId = new Map(allQuestions.map((q) => [q.id, q]))
+
+function filterQuestions(questions: Question[], difficulty: DifficultyFilter) {
+  return difficulty === 'all' ? questions : questions.filter((q) => q.difficulty === difficulty)
+}
+
+const quizKey = (sectionId: string, difficulty: DifficultyFilter) => `${sectionId}:${difficulty}`
 
 export default function App() {
   const route = parseHash(useHash())
   const [progress, setProgress] = useState<Progress>(loadProgress)
+  const [difficulty, setDifficultyState] = useState<DifficultyFilter>(loadDifficulty)
   const [attempt, setAttempt] = useState(0)
   const restart = () => setAttempt(attempt + 1)
+
+  function setDifficulty(value: DifficultyFilter) {
+    saveDifficulty(value)
+    setDifficultyState(value)
+  }
+
+  function resetAll() {
+    if (!window.confirm('Reset all scores and saved quizzes? This cannot be undone.')) return
+    resetAllProgress()
+    setProgress({})
+    setAttempt(attempt + 1)
+  }
 
   let content
   if (route.name === 'quiz' || route.name === 'review') {
     const section = findSection(route.sectionId)
-    if (!section) content = <NotFound />
+    if (!section) content = <NotFound what="section" />
     else if (route.name === 'review') content = <ReviewMode section={section} />
-    else
+    else {
+      const key = quizKey(section.id, difficulty)
+      const questions = filterQuestions(section.questions, difficulty)
       content = (
         <>
-          <h2 className="h5 mb-3">{section.title}</h2>
-          <Quiz
-            key={`${section.id}-${attempt}`}
-            title={section.title}
-            questions={section.questions}
-            onRestart={restart}
-            onFinish={(correct, total) =>
-              setProgress(saveResult(section.id, { correct, total, at: new Date().toISOString() }))
-            }
-          />
+          <h2 className="h5 mb-1">{section.title}</h2>
+          <p className="small text-body-secondary mb-3">
+            {questions.length} questions · difficulty: {difficulty}
+          </p>
+          {questions.length === 0 ? (
+            <div className="alert alert-warning">No questions at this difficulty.</div>
+          ) : (
+            <Quiz
+              key={`${key}-${attempt}`}
+              title={section.title}
+              questions={questions}
+              storageKey={key}
+              onRestart={restart}
+              onFinish={(correct, total) =>
+                setProgress(saveResult(key, { correct, total, at: new Date().toISOString() }))
+              }
+            />
+          )}
         </>
       )
+    }
   } else if (route.name === 'mix') {
-    content = <Mix key={attempt} onRestart={restart} />
+    content = <Mix key={`${difficulty}-${attempt}`} difficulty={difficulty} onRestart={restart} />
+  } else if (route.name === 'articles') {
+    content = <ArticleList />
+  } else if (route.name === 'article') {
+    const article = findArticle(route.articleId)
+    content = article ? (
+      <ArticleView article={article} anchor={route.anchor} />
+    ) : (
+      <NotFound what="article" />
+    )
   } else {
-    content = <Home progress={progress} />
+    content = (
+      <Home
+        progress={progress}
+        difficulty={difficulty}
+        onDifficulty={setDifficulty}
+        onResetAll={resetAll}
+      />
+    )
   }
 
   return (
@@ -55,6 +114,9 @@ export default function App() {
           <a className="navbar-brand d-flex align-items-center gap-2 me-auto fw-semibold" href="#/">
             <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width="28" height="28" />
             AI-200 Quiz
+          </a>
+          <a className="nav-link small" href={href({ name: 'articles' })}>
+            Articles
           </a>
         </div>
       </nav>
@@ -74,7 +136,9 @@ function ReviewMode({ section }: { section: Section }) {
       <p className="text-body-secondary">All questions with answers and full explanations.</p>
       {section.questions.map((q, i) => (
         <div key={q.id} className="mt-4 pt-3 border-top">
-          <h3 className="h6 text-body-secondary">Question {i + 1}</h3>
+          <h3 className="h6 text-body-secondary d-flex align-items-center gap-2">
+            Question {i + 1} <DifficultyBadge difficulty={q.difficulty} />
+          </h3>
           <Markdown className="question">{q.question}</Markdown>
           <AnswerReview question={q} answerOrder={q.answers.map((a) => a.id)} />
         </div>
@@ -88,26 +152,76 @@ function ReviewMode({ section }: { section: Section }) {
   )
 }
 
-function Mix({ onRestart }: { onRestart: () => void }) {
-  const [questions] = useState<Question[]>(() =>
-    shuffle(sections.flatMap((s) => s.questions)).slice(0, MIX_SIZE),
-  )
+const MIX_KEY = 'mix'
+
+function Mix({ difficulty, onRestart }: { difficulty: DifficultyFilter; onRestart: () => void }) {
+  const key = `${MIX_KEY}:${difficulty}`
+  const [questions] = useState<Question[]>(() => {
+    // Resume a saved mix if there is one, otherwise draw a new one.
+    const saved = loadSession(key)
+    const restored = saved?.questionIds.map((id) => byId.get(id)).filter((q) => q !== undefined)
+    if (saved && restored && restored.length === saved.questionIds.length) return restored
+    return shuffle(filterQuestions(allQuestions, difficulty)).slice(0, MIX_SIZE)
+  })
   return (
     <>
-      <h2 className="h5 mb-3">Random mix ({MIX_SIZE} questions)</h2>
-      <Quiz title="Random mix" questions={questions} onRestart={onRestart} />
+      <h2 className="h5 mb-1">Random mix</h2>
+      <p className="small text-body-secondary mb-3">
+        {questions.length} questions from all sections · difficulty: {difficulty}
+      </p>
+      <Quiz title="Random mix" questions={questions} storageKey={key} onRestart={onRestart} />
     </>
   )
 }
 
-function Home({ progress }: { progress: Progress }) {
-  const total = sections.reduce((n, s) => n + s.questions.length, 0)
+function DifficultyPicker({
+  value,
+  onChange,
+}: {
+  value: DifficultyFilter
+  onChange: (v: DifficultyFilter) => void
+}) {
+  const options: DifficultyFilter[] = ['all', ...DIFFICULTIES]
+  return (
+    <div className="btn-group w-100" role="group" aria-label="Difficulty">
+      {options.map((o) => (
+        <button
+          key={o}
+          type="button"
+          className={`btn btn-sm ${value === o ? 'btn-primary' : 'btn-outline-secondary'} text-capitalize`}
+          aria-pressed={value === o}
+          onClick={() => onChange(o)}
+        >
+          {o}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Home({
+  progress,
+  difficulty,
+  onDifficulty,
+  onResetAll,
+}: {
+  progress: Progress
+  difficulty: DifficultyFilter
+  onDifficulty: (v: DifficultyFilter) => void
+  onResetAll: () => void
+}) {
+  const total = allQuestions.length
   return (
     <>
       <p className="text-body-secondary">
         {sections.length} sections, {total} exam-style questions. Answer order is shuffled on
-        every attempt, so memorizing “it was C” won’t save you.
+        every attempt, so memorizing “it was C” won’t save you. Your progress is saved on this
+        device.
       </p>
+      <div className="mb-3">
+        <div className="small text-body-secondary mb-1">Difficulty</div>
+        <DifficultyPicker value={difficulty} onChange={onDifficulty} />
+      </div>
       <div className="d-grid">
         <a className="btn btn-primary btn-lg" href={href({ name: 'mix' })}>
           Random mix of {MIX_SIZE} questions
@@ -123,7 +237,11 @@ function Home({ progress }: { progress: Progress }) {
             {sections
               .filter((s) => s.domain === domain.id)
               .map((s) => {
-                const result = progress[s.id]
+                const key = quizKey(s.id, difficulty)
+                const result = progress[key]
+                const session = loadSession(key)
+                const count = filterQuestions(s.questions, difficulty).length
+                const inProgress = session && session.attempts.length > 0 && session.index < count
                 const ok = result && result.correct === result.total
                 return (
                   <div key={s.id} className="list-group-item p-0 d-flex">
@@ -133,10 +251,15 @@ function Home({ progress }: { progress: Progress }) {
                     >
                       <div className="fw-semibold text-body">{s.title}</div>
                       <div className="small text-body-secondary">{s.summary}</div>
-                      <div className="small mt-1">
-                        <span className="text-body-secondary">{s.questions.length} questions</span>
+                      <div className="small mt-1 d-flex flex-wrap gap-2 align-items-center">
+                        <span className="text-body-secondary">{count} questions</span>
+                        {inProgress && (
+                          <span className="badge text-bg-info">
+                            in progress {session.attempts.length}/{count}
+                          </span>
+                        )}
                         {result && (
-                          <span className={`badge ms-2 ${ok ? 'text-bg-success' : 'text-bg-warning'}`}>
+                          <span className={`badge ${ok ? 'text-bg-success' : 'text-bg-warning'}`}>
                             last {result.correct}/{result.total}
                           </span>
                         )}
@@ -155,14 +278,65 @@ function Home({ progress }: { progress: Progress }) {
           </div>
         </section>
       ))}
+      <div className="d-grid mt-4">
+        <button type="button" className="btn btn-outline-danger btn-sm" onClick={onResetAll}>
+          Reset all progress
+        </button>
+      </div>
     </>
   )
 }
 
-function NotFound() {
+function ArticleList() {
+  return (
+    <>
+      <h2 className="h5 mb-3">Articles</h2>
+      <div className="list-group">
+        {articles.map((a) => (
+          <a
+            key={a.id}
+            className="list-group-item list-group-item-action"
+            href={href({ name: 'article', articleId: a.id })}
+          >
+            <div className="fw-semibold">{a.title}</div>
+            <div className="small text-body-secondary">{a.summary}</div>
+          </a>
+        ))}
+      </div>
+      <p className="small text-body-secondary mt-3">
+        Questions without an article here link to the matching Microsoft Learn page.
+      </p>
+    </>
+  )
+}
+
+function ArticleView({ article, anchor }: { article: Article; anchor?: string }) {
+  useEffect(() => {
+    if (anchor) document.getElementById(anchor)?.scrollIntoView?.({ block: 'start' })
+    else window.scrollTo?.({ top: 0 })
+  }, [article.id, anchor])
+  const quizzes = article.sections.map((id) => findSection(id)).filter((s) => s !== undefined)
+  return (
+    <article className="article">
+      <Markdown slugs>{article.body}</Markdown>
+      {quizzes.length > 0 && (
+        <div className="d-grid gap-2 mt-4">
+          {quizzes.map((s) => (
+            <a key={s.id} className="btn btn-primary" href={href({ name: 'quiz', sectionId: s.id })}>
+              Quiz: {s.title}
+            </a>
+          ))}
+        </div>
+      )}
+    </article>
+  )
+}
+
+function NotFound({ what }: { what: string }) {
   return (
     <div className="alert alert-warning">
-      No such section. <a href="#/">Back to the list</a>.
+      No such {what}. <a href="#/">Back to the list</a>.
     </div>
   )
 }
+

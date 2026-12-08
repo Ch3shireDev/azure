@@ -5,6 +5,8 @@ title: Azure Database for PostgreSQL + pgvector
 summary: Distance operators, HNSW vs IVFFlat, enabling extensions
 questions:
   - id: pg-cosine-operator
+    difficulty: easy
+    article: pgvector#distances-and-operators
     question: |-
       On Azure Database for PostgreSQL Flexible Server you have this table:
 
@@ -50,6 +52,8 @@ questions:
 
       The index is used only when the operator in `ORDER BY` matches the index operator class and the query has a `LIMIT`. Exam trap: `<#>` returns the inner product **negated**, so that ascending sort yields the most similar rows first.
   - id: pg-hnsw-vs-ivfflat
+    difficulty: medium
+    article: pgvector#hnsw-vs-ivfflat-cheat-sheet
     question: |-
       You start with an **empty** embeddings table that will receive new documents all day long. You need high search recall without periodically rebuilding the index. Slower index builds and higher memory usage are acceptable.
 
@@ -87,6 +91,8 @@ questions:
 
       Rule of thumb: `lists ≈ rows / 1000` (up to 1M rows), `probes ≈ sqrt(lists)`.
   - id: pg-enable-extension
+    difficulty: medium
+    article: pgvector#enabling-pgvector-on-azure
     question: |-
       On a new **Azure Database for PostgreSQL Flexible Server** you run:
 
@@ -127,3 +133,536 @@ questions:
       ```
 
       Some extensions (e.g. `pg_cron`, `pg_stat_statements`) also need an entry in `shared_preload_libraries` and a server restart. pgvector does not. Also worth remembering: the built-in **PgBouncer** on Flexible Server listens on port **6432**, while PostgreSQL itself uses **5432**.
+  - id: pg-extension-name
+    difficulty: easy
+    article: pgvector#enabling-pgvector-on-azure
+    question: |-
+      The `VECTOR` extension is already on the `azure.extensions` allow-list of your Azure Database for PostgreSQL Flexible Server. Which SQL statement enables it in your database?
+    answers:
+      - id: a
+        text: "`CREATE EXTENSION pgvector;`"
+        why: |-
+          The project is called pgvector, but the extension itself is registered as `vector`. This statement fails with "extension does not exist".
+      - id: b
+        text: "`CREATE EXTENSION vector;`"
+        correct: true
+        why: |-
+          The extension name is `vector`. Once it is allow-listed in `azure.extensions`, this statement enables it in the current database, no restart needed.
+      - id: c
+        text: "`ALTER SYSTEM SET shared_preload_libraries = 'vector';`"
+        why: |-
+          pgvector does not need to be preloaded, and on Flexible Server you change server parameters through the portal or CLI, not `ALTER SYSTEM`.
+      - id: d
+        text: "`SELECT azure_ai.enable('vector');`"
+        why: |-
+          There is no such function. `azure_ai` is a separate extension for calling Azure AI services from SQL; it does not enable pgvector.
+    explanation: |-
+      Enabling pgvector on Flexible Server is two steps:
+
+      1. Add `VECTOR` to the **`azure.extensions`** server parameter (allow-list).
+      2. Run **`CREATE EXTENSION vector;`** in each database that needs it.
+
+      No server restart is needed for pgvector. Extensions that need `shared_preload_libraries` (such as `pg_cron`) are a different story.
+  - id: pg-column-type
+    difficulty: easy
+    article: pgvector#data-types
+    question: |-
+      You store embeddings from a model that produces **1,536 dimensions** and want to build an HNSW index on them. How should you declare the column?
+    answers:
+      - id: a
+        text: "`embedding float8[1536]`"
+        why: |-
+          A plain Postgres array can hold the numbers (and Postgres does not even enforce the declared size), but pgvector's operators and HNSW/IVFFlat indexes work only on its own types such as `vector`.
+      - id: b
+        text: "`embedding jsonb NOT NULL`"
+        why: |-
+          JSON storage is for flexible metadata. It is large, slow to compare and cannot be indexed for vector similarity.
+      - id: c
+        text: "`embedding vector`"
+        why: |-
+          Without a dimension count the column accepts vectors of any length, but an index requires a fixed number of dimensions, so `CREATE INDEX` fails.
+      - id: d
+        text: "`embedding vector(1536)`"
+        correct: true
+        why: |-
+          The `vector` type with an explicit dimension count. The fixed size is required for HNSW or IVFFlat indexes and rejects embeddings of the wrong length.
+    explanation: |-
+      pgvector types: `vector(n)` (float32), `halfvec(n)` (float16, half the storage), `bit(n)` and `sparsevec(n)`. An index needs the dimension count in the column type.
+
+      Index limits: **2,000 dimensions for `vector`**, **4,000 for `halfvec`**. A 3,072-dimension model (text-embedding-3-large) needs `halfvec` or a reduced `dimensions` parameter on the embedding call.
+  - id: pg-l2-operator
+    difficulty: easy
+    article: pgvector#distances-and-operators
+    question: |-
+      Which pgvector operator returns the **Euclidean (L2) distance** between two vectors?
+    answers:
+      - id: a
+        text: "`<->`"
+        correct: true
+        why: |-
+          `<->` is L2 distance. Smaller means more similar. It pairs with the `vector_l2_ops` operator class for indexing.
+      - id: b
+        text: "`<=>`"
+        why: |-
+          `<=>` is the **cosine distance** (1 minus cosine similarity), paired with `vector_cosine_ops`.
+      - id: c
+        text: "`<#>`"
+        why: |-
+          `<#>` is the **negative inner product**, paired with `vector_ip_ops`. It returns a negative number so that ascending order puts the most similar first.
+      - id: d
+        text: "`<+>`"
+        why: |-
+          `<+>` exists, but it is the **L1 (taxicab)** distance, not Euclidean. It is rarely used for text embeddings.
+    explanation: |-
+      | Operator | Metric | Operator class |
+      |---|---|---|
+      | `<->` | L2 (Euclidean) | `vector_l2_ops` |
+      | `<=>` | cosine distance | `vector_cosine_ops` |
+      | `<#>` | negative inner product | `vector_ip_ops` |
+      | `<+>` | L1 | `vector_l1_ops` |
+
+      All of them are **distances**: sort ascending and use `LIMIT`.
+  - id: pg-pgbouncer-port
+    difficulty: easy
+    article: pgvector#pgbouncer-on-flexible-server
+    question: |-
+      You enabled the built-in **PgBouncer** on a General Purpose Flexible Server (`pgbouncer.enabled = true`). How do applications connect through the pooler?
+    answers:
+      - id: a
+        text: Same host name, port 5432, with `?pgbouncer=true`
+        why: |-
+          Port 5432 always goes directly to PostgreSQL. There is no connection-string flag that silently routes traffic through PgBouncer.
+      - id: b
+        text: A separate host name ending in `-pgbouncer`
+        why: |-
+          The built-in PgBouncer runs on the same server and the same host name. No extra endpoint is created.
+      - id: c
+        text: Same host name, port 6432
+        correct: true
+        why: |-
+          PgBouncer listens on **port 6432** of the same server. Switch the port in the connection string and the pooler handles the rest.
+      - id: d
+        text: Through an Azure Private Endpoint dedicated to pooling
+        why: |-
+          Private endpoints control network access to the server. They have nothing to do with which process (Postgres or PgBouncer) accepts the connection.
+    explanation: |-
+      Built-in PgBouncer on Flexible Server:
+
+      - enable with the server parameter **`pgbouncer.enabled`**;
+      - connect to the same host on **port 6432**;
+      - available on **General Purpose and Memory Optimized** tiers, not Burstable;
+      - runs in **transaction** pooling mode by default, so session-level `SET` values do not persist between transactions; use `SET LOCAL`.
+  - id: pg-hnsw-empty-table
+    difficulty: easy
+    article: pgvector#hnsw-vs-ivfflat-cheat-sheet
+    question: |-
+      You want to create the vector index as part of the schema migration, **before any rows are loaded**, and let it maintain itself as data arrives. Which index type supports this well?
+    answers:
+      - id: a
+        text: IVFFlat, because it updates its clusters on every insert
+        why: |-
+          IVFFlat computes its cluster centroids from the rows present at build time. Built on an empty table, the centroids are meaningless and recall is terrible.
+      - id: b
+        text: HNSW, because it has no training step
+        correct: true
+        why: |-
+          HNSW builds a graph incrementally and needs no training data, so it can be created on an empty table and kept up to date by inserts.
+      - id: c
+        text: A B-tree index on the embedding column
+        why: |-
+          B-tree indexes sort scalar values. They cannot answer nearest-neighbor queries over vectors.
+      - id: d
+        text: A GIN index with `jsonb_path_ops`
+        why: |-
+          GIN with `jsonb_path_ops` accelerates `@>` containment on jsonb metadata. It does not index vectors at all.
+    explanation: |-
+      **HNSW**: no training, fine on an empty table, better speed/recall, slower build and more memory.
+
+      **IVFFlat**: needs data at build time (k-means centroids), faster build and less memory, needs a periodic `REINDEX` after large data changes. Rule: load first, then `CREATE INDEX`.
+  - id: pg-opclass-mismatch
+    difficulty: medium
+    article: pgvector#operator-classes-the-query-operator-must-match-the-index
+    question: |-
+      A table has this index:
+
+      ```sql
+      CREATE INDEX ON docs USING hnsw (embedding vector_cosine_ops);
+      ```
+
+      The query below is slow, and `EXPLAIN` shows a sequential scan:
+
+      ```sql
+      SELECT id FROM docs ORDER BY embedding <-> :q LIMIT 5;
+      ```
+
+      What is the cause?
+    answers:
+      - id: a
+        text: The query uses `<->`, but the index serves only `<=>`
+        correct: true
+        why: |-
+          An index built with `vector_cosine_ops` supports only the cosine operator `<=>`. Ordering by L2 distance (`<->`) cannot use it, so Postgres falls back to scanning every row.
+      - id: b
+        text: "`LIMIT 5` is too small for the planner to choose an index"
+        why: |-
+          A small `LIMIT` is exactly what makes an ANN index attractive. Without a `LIMIT` the index would not be used, but here it is present.
+      - id: c
+        text: HNSW indexes need `ANALYZE` before the first use
+        why: |-
+          Statistics help the planner in general, but no amount of `ANALYZE` lets an index serve an operator it was not built for.
+      - id: d
+        text: "`hnsw.ef_search` is lower than the `LIMIT`"
+        why: |-
+          A low `ef_search` limits how many candidates come back, but it does not cause a sequential scan. The index would still be used.
+    explanation: |-
+      The `ORDER BY` operator must match the index operator class:
+
+      - `vector_l2_ops` → `<->`
+      - `vector_cosine_ops` → `<=>`
+      - `vector_ip_ops` → `<#>`
+
+      If you need several metrics, you need several indexes. Also: `ORDER BY ... DESC`, ordering by an expression such as `1 - (a <=> b)`, or a missing `LIMIT` all prevent index use.
+  - id: pg-ef-search-limit
+    difficulty: medium
+    article: pgvector#hnsw
+    question: |-
+      A query `ORDER BY embedding <=> :q LIMIT 100` on an HNSW-indexed table returns only about **40 rows**, even though the table holds millions. Settings are at their defaults. What should you change?
+    answers:
+      - id: a
+        text: Rebuild the index with `m = 64`
+        why: |-
+          A larger `m` can improve recall, but it requires a rebuild and does not lift the cap on how many candidates a query returns.
+      - id: b
+        text: Rebuild the index with `ef_construction = 200`
+        why: |-
+          `ef_construction` affects graph quality at build time. The number of rows a query can return is controlled by a query-time setting.
+      - id: c
+        text: Set `ivfflat.probes = 100`
+        why: |-
+          That setting applies to IVFFlat indexes. The table uses HNSW, so the setting is ignored.
+      - id: d
+        text: Set `hnsw.ef_search` to at least 100
+        correct: true
+        why: |-
+          `hnsw.ef_search` (default **40**) is the size of the candidate list and caps how many rows an index scan can return. Raise it to at least the `LIMIT`.
+    explanation: |-
+      HNSW parameters:
+
+      | Parameter | When | Default |
+      |---|---|---|
+      | `m` | build | 16 |
+      | `ef_construction` | build | 64 |
+      | `hnsw.ef_search` | query | 40 |
+
+      `ef_search` can be changed per session or with `SET LOCAL` per transaction, no rebuild needed. It is also the first knob to turn when recall is too low.
+  - id: pg-inner-product-sign
+    difficulty: medium
+    article: pgvector#why-is-the-inner-product-negative
+    question: |-
+      A developer computes similarity with `SELECT embedding <#> :q AS score ... ORDER BY score DESC` and gets the **least** similar documents first. Why?
+    answers:
+      - id: a
+        text: "`<#>` returns cosine distance, so DESC means least similar"
+        why: |-
+          Cosine distance is `<=>`. The `<#>` operator is the inner product, with a twist in its sign.
+      - id: b
+        text: "`<#>` only works on normalized vectors"
+        why: |-
+          Inner product works on any vectors; normalization only makes it equivalent to cosine. That does not explain the reversed order.
+      - id: c
+        text: "`<#>` returns the negative inner product"
+        correct: true
+        why: |-
+          pgvector returns `-(a·b)` so that ascending order puts the most similar rows first, like every other distance operator. Sorting DESC inverts that; similarity is `(a <#> b) * -1`.
+      - id: d
+        text: "`<#>` returns L1 distance, so the order is undefined"
+        why: |-
+          L1 distance is `<+>`. And distances are well-defined; the issue here is purely the sign convention.
+    explanation: |-
+      Postgres index scans only support ascending order for operators, so pgvector defines `<#>` as the **negative** inner product. Always sort ascending: `ORDER BY embedding <#> :q LIMIT k`.
+
+      To display a similarity score: inner product = `(a <#> b) * -1`, cosine similarity = `1 - (a <=> b)`. Compute those in the `SELECT` list, never in `ORDER BY`, or the index is skipped.
+  - id: pg-gin-metadata
+    difficulty: medium
+    article: pgvector#jsonb-and-gin
+    question: |-
+      RAG queries filter on a `metadata jsonb` column with `metadata @> '{"category": "faq"}'`. You want a **compact** index that speeds up exactly this containment filter. Which index should you create?
+    answers:
+      - id: a
+        text: "`USING gin (metadata jsonb_path_ops)`"
+        correct: true
+        why: |-
+          `jsonb_path_ops` builds a smaller, faster GIN index that supports the `@>` containment operator, which is exactly the filter used here.
+      - id: b
+        text: "`USING btree ((metadata->'category'))`"
+        why: |-
+          A B-tree on an extracted value supports equality and ordering on that expression, not the `@>` containment operator used by the query.
+      - id: c
+        text: "`USING hnsw (metadata vector_l2_ops)`"
+        why: |-
+          HNSW indexes vectors for nearest-neighbor search. It cannot be built on a jsonb column.
+      - id: d
+        text: "`USING hash ((metadata->>'category'))`"
+        why: |-
+          It would help an equality filter on `metadata->>'category'`, but the query uses `@>`, which a hash expression index does not serve.
+    explanation: |-
+      GIN on jsonb:
+
+      - `gin (metadata)` (default `jsonb_ops`): supports `@>`, `?`, `?|`, `?&`.
+      - `gin (metadata jsonb_path_ops)`: smaller and faster, supports `@>` (and jsonpath) only.
+
+      Trap: `metadata->>'category' = 'faq'` uses neither. Rewrite it with `@>` or add a B-tree expression index on `(metadata->>'category')`. For a fixed, frequently filtered field like `tenant_id`, use a regular column.
+  - id: pg-normalized-ip
+    difficulty: medium
+    article: pgvector#which-metric-to-choose
+    question: |-
+      Your embeddings come from Azure OpenAI `text-embedding-3-small`, which returns **vectors normalized to length 1**. You want the same ranking as cosine similarity at the lowest CPU cost per comparison. Which operator should the queries use?
+    answers:
+      - id: a
+        text: "`<->` with `vector_l2_ops`"
+        why: |-
+          For unit vectors L2 gives the same ranking as cosine, but it still computes squared differences. Inner product is the cheaper computation.
+      - id: b
+        text: "`<=>` with `vector_cosine_ops`"
+        why: |-
+          Correct ranking, but cosine divides by both vector norms on every comparison. With already-normalized vectors that work is wasted.
+      - id: c
+        text: "`<+>` with `vector_l1_ops`"
+        why: |-
+          L1 (taxicab) distance does not produce the same ranking as cosine, even for normalized vectors.
+      - id: d
+        text: "`<#>` with `vector_ip_ops`"
+        correct: true
+        why: |-
+          For unit-length vectors the inner product equals cosine similarity, so the ranking is identical, and it skips the norm calculation. It is the cheapest option.
+    explanation: |-
+      For normalized vectors, **L2, cosine and inner product produce the same ranking**. Inner product is the cheapest to compute. Remember that `<#>` returns the negative value, so sort ascending.
+
+      If you are not sure whether vectors are normalized, cosine is the safe default.
+  - id: pg-recall-no-rebuild
+    difficulty: medium
+    article: pgvector#tuning-recall-vs-latency
+    question: |-
+      Users complain that an **IVFFlat**-backed search sometimes misses obviously relevant documents. You must improve recall **without rebuilding the index**. What should you do?
+    answers:
+      - id: a
+        text: Rebuild the index with a larger `lists` value
+        why: |-
+          Changing `lists` requires a rebuild, which the scenario rules out. More lists with the same probes would also reduce recall.
+      - id: b
+        text: Raise `ivfflat.probes` with `SET LOCAL`
+        correct: true
+        why: |-
+          `probes` (default 1) sets how many clusters a query searches. More probes means more candidates and better recall, adjustable per query with `SET LOCAL`.
+      - id: c
+        text: Raise `hnsw.ef_search` to 200 for the session
+        why: |-
+          `hnsw.ef_search` tunes HNSW indexes. It has no effect on an IVFFlat index.
+      - id: d
+        text: Run `VACUUM FULL` on the table
+        why: |-
+          `VACUUM FULL` reclaims space by rewriting the table. It does not change how many clusters the IVFFlat search visits.
+    explanation: |-
+      Recall vs latency knobs, without a rebuild:
+
+      - IVFFlat: **`ivfflat.probes`** (default 1; start with `lists / 10` up to 1M rows, `sqrt(lists)` above).
+      - HNSW: **`hnsw.ef_search`** (default 40).
+
+      Build-time parameters (`lists`, `m`, `ef_construction`) need a rebuild. Note that `probes = lists` effectively means an exact search.
+  - id: pg-post-filter
+    difficulty: hard
+    article: pgvector#filter-plus-vector-the-post-filtering-problem
+    question: |-
+      This query uses an HNSW index with default settings:
+
+      ```sql
+      SELECT id, content FROM docs
+      WHERE metadata @> '{"category": "faq"}'
+      ORDER BY embedding <=> :q
+      LIMIT 10;
+      ```
+
+      Only 5% of rows are in the `faq` category, and the query often returns **2 or 3 rows instead of 10**. You run pgvector 0.8. What is the most direct fix?
+    answers:
+      - id: a
+        text: Add a GIN index on `metadata`
+        why: |-
+          A GIN index speeds up the filter itself, but with the HNSW plan the filter is still applied after the index returns its ~40 candidates. You would still get too few rows.
+      - id: b
+        text: Replace `LIMIT 10` with `LIMIT 100`
+        why: |-
+          `ef_search` (40) caps the candidates, so asking for 100 does not help, and the filter would still drop most of them.
+      - id: c
+        text: Enable `hnsw.iterative_scan = relaxed_order`
+        correct: true
+        why: |-
+          Iterative index scans (pgvector 0.8+) keep scanning the HNSW graph until enough rows pass the filter, solving the post-filtering shortfall. It is off by default.
+      - id: d
+        text: Change the operator from `<=>` to `<#>`
+        why: |-
+          Switching the metric would require a different index and does nothing about the filter being applied after the candidates are found.
+    explanation: |-
+      With ANN indexes, `WHERE` filters are applied **after** the index scan. HNSW returns about `ef_search` (40) candidates; a selective filter discards most of them and you get fewer rows than the `LIMIT`, with no error.
+
+      Fixes: **iterative scans** (`hnsw.iterative_scan` / `ivfflat.iterative_scan`, pgvector 0.8+), a higher `ef_search`, a **partial index** for a fixed filter value, partitioning by the filter key, or a B-tree for very selective filters so the planner does an exact search on a small subset.
+  - id: pg-3072-dims
+    difficulty: hard
+    article: pgvector#data-types
+    question: |-
+      You switch to `text-embedding-3-large`, which produces **3,072 dimensions**, and `CREATE INDEX ... USING hnsw (embedding vector_cosine_ops)` fails on a `vector(3072)` column. Which change keeps the full dimension count and allows an HNSW index?
+    answers:
+      - id: a
+        text: Store the column as `halfvec(3072)` and use `halfvec_cosine_ops`
+        correct: true
+        why: |-
+          `halfvec` stores float16 values and can be indexed up to 4,000 dimensions, so 3,072 fits. It also halves the storage with little loss in quality.
+      - id: b
+        text: Use IVFFlat instead of HNSW on the `vector(3072)` column
+        why: |-
+          IVFFlat has the same 2,000-dimension limit for the `vector` type. Changing the index type does not help.
+      - id: c
+        text: Increase `maintenance_work_mem` and retry the build
+        why: |-
+          More memory speeds up index builds, but the error is a hard dimension limit, not a memory shortage.
+      - id: d
+        text: Store the embedding as `float4[]` and index that
+        why: |-
+          Plain arrays cannot use pgvector's HNSW index or distance operators at all.
+    explanation: |-
+      Index dimension limits in pgvector:
+
+      - `vector`: up to **2,000** dimensions;
+      - `halfvec`: up to **4,000**;
+      - `bit`: up to 64,000.
+
+      For larger models either store `halfvec(n)` or request fewer dimensions from the embedding API (the `dimensions` parameter of text-embedding-3 models).
+  - id: pg-ivfflat-build-order
+    difficulty: hard
+    article: pgvector#ivfflat
+    question: |-
+      A migration creates an **IVFFlat** index on an empty `docs` table, then a batch job loads 2 million embeddings. Queries are fast, but recall is very poor. Nothing errors. What happened?
+    answers:
+      - id: a
+        text: The index uses the wrong operator class for the queries
+        why: |-
+          An operator class mismatch prevents the index from being used at all (sequential scan). Here the index is used and is fast.
+      - id: b
+        text: "`ivfflat.probes` is too high"
+        why: |-
+          More probes would increase recall, not decrease it. The default value is 1, which is low.
+      - id: c
+        text: The index needs an `ANALYZE` after the load
+        why: |-
+          `ANALYZE` refreshes planner statistics. It does not recompute IVFFlat cluster centroids.
+      - id: d
+        text: The centroids were computed from an empty table
+        correct: true
+        why: |-
+          IVFFlat derives its `lists` centroids from the data present at build time. Built on an empty table, the clusters are meaningless. Load data first, then create or `REINDEX`.
+    explanation: |-
+      IVFFlat runs k-means on the existing rows to define its clusters. Rules:
+
+      - build it **after** loading representative data;
+      - `lists` ≈ `rows / 1000` (up to 1M rows) or `sqrt(rows)` above;
+      - after large changes in the data distribution, `REINDEX`.
+
+      pgvector only emits a NOTICE for a low-data build, so the problem shows up as bad recall, not an error. HNSW does not have this problem.
+  - id: pg-pgbouncer-set
+    difficulty: hard
+    article: pgvector#pgbouncer-on-flexible-server
+    question: |-
+      An app connects through PgBouncer on port 6432. It runs `SET hnsw.ef_search = 200;` once after opening a connection, then runs vector queries. The setting **seems to be ignored** on many queries. Why, and what is the fix?
+    answers:
+      - id: a
+        text: PgBouncer blocks all `SET` commands; change the server parameter
+        why: |-
+          PgBouncer does not block `SET`. The issue is which server connection the next transaction lands on.
+      - id: b
+        text: Transaction pooling reuses server connections; use `SET LOCAL`
+        correct: true
+        why: |-
+          In transaction mode each transaction may run on a different server connection, so a session-level `SET` is lost. `SET LOCAL` inside the query's transaction always applies.
+      - id: c
+        text: "`hnsw.ef_search` can only be set in `postgresql.conf`"
+        why: |-
+          It is a regular user-settable parameter, changeable per session or per transaction.
+      - id: d
+        text: The value exceeds the maximum `ef_search` of 100
+        why: |-
+          There is no maximum of 100. Values of several hundred are common when recall matters.
+    explanation: |-
+      Built-in PgBouncer on Flexible Server uses **transaction pooling**. A client keeps its pooler connection, but each transaction may be served by a different Postgres backend, so session state (`SET`, prepared statements, temp tables) does not carry over.
+
+      Put per-query settings inside the transaction:
+
+      ```sql
+      BEGIN;
+      SET LOCAL hnsw.ef_search = 200;
+      SELECT id FROM docs ORDER BY embedding <=> :q LIMIT 50;
+      COMMIT;
+      ```
+  - id: pg-desc-order
+    difficulty: hard
+    article: pgvector#exam-traps
+    question: |-
+      Which of these queries can use an HNSW index built with `vector_cosine_ops`?
+    answers:
+      - id: a
+        text: "`ORDER BY 1 - (embedding <=> :q) DESC LIMIT 10`"
+        why: |-
+          Ordering by an expression built on top of the operator prevents index use, even though the ranking would be the same.
+      - id: b
+        text: "`ORDER BY embedding <=> :q LIMIT 10`"
+        correct: true
+        why: |-
+          The plain operator, ascending order, matching opclass, and a `LIMIT`: exactly the shape the index can serve.
+      - id: c
+        text: "`ORDER BY embedding <=> :q DESC LIMIT 10`"
+        why: |-
+          Vector indexes only support ascending order of the distance. DESC returns the least similar rows and forces a full scan.
+      - id: d
+        text: "`ORDER BY embedding <=> :q` without `LIMIT`"
+        why: |-
+          Without a `LIMIT`, Postgres must rank every row, so the planner does not use the ANN index.
+    explanation: |-
+      For pgvector to use an HNSW or IVFFlat index the query needs:
+
+      1. the operator matching the operator class (`<=>` for `vector_cosine_ops`);
+      2. **ascending** order on that operator, not on an expression;
+      3. a **`LIMIT`**.
+
+      Compute similarity scores in the `SELECT` list instead: `SELECT 1 - (embedding <=> :q) AS similarity ... ORDER BY embedding <=> :q LIMIT 10`.
+  - id: pg-partial-index
+    difficulty: hard
+    article: pgvector#filter-plus-vector-the-post-filtering-problem
+    question: |-
+      Most RAG queries search only **published** documents, so you created a partial HNSW index:
+
+      ```sql
+      CREATE INDEX docs_pub_hnsw ON docs USING hnsw (embedding vector_cosine_ops)
+      WHERE status = 'published';
+      ```
+
+      Which query can use this index?
+    answers:
+      - id: a
+        text: "`WHERE status IN ('published', 'draft') ORDER BY embedding <=> :q LIMIT 5`"
+        why: |-
+          The condition also matches drafts, which are not in the partial index. The planner cannot prove the index covers the rows, so it cannot use it.
+      - id: b
+        text: "`WHERE status LIKE 'publish%' ORDER BY embedding <=> :q LIMIT 5`"
+        why: |-
+          `LIKE` is a different predicate. Postgres cannot prove it implies `status = 'published'`, so the partial index is skipped.
+      - id: c
+        text: "`WHERE status = 'published' ORDER BY embedding <-> :q LIMIT 5`"
+        why: |-
+          The predicate matches, but `<->` is L2 distance, while the index was built with `vector_cosine_ops`. The operator mismatch prevents index use.
+      - id: d
+        text: "`WHERE status = 'published' ORDER BY embedding <=> :q LIMIT 5`"
+        correct: true
+        why: |-
+          Same predicate as the index definition, the matching cosine operator, ascending order and a `LIMIT`. All conditions for using the partial index are met.
+    explanation: |-
+      A **partial index** only contains rows that satisfy its `WHERE` clause. The planner uses it only when it can prove the query's predicate implies the index predicate, so in practice use **exactly the same condition**.
+
+      Partial vector indexes are a good fix for the post-filtering problem when a filter value is fixed and frequent (one index per category or per status). Combine with the usual rules: matching operator, ascending order, `LIMIT`.

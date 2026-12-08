@@ -5,6 +5,8 @@ title: Application Insights + OpenTelemetry
 summary: Azure Monitor OpenTelemetry Distro, distributed tracing, sampling
 questions:
   - id: ai-otel-distro
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-enable
     question: |-
       You want to send requests, dependencies, logs and exceptions from a FastAPI app to Application Insights with **minimal code**, using OpenTelemetry. The `APPLICATIONINSIGHTS_CONNECTION_STRING` environment variable is set.
 
@@ -47,6 +49,8 @@ questions:
 
       Use the **connection string**, not the instrumentation key alone.
   - id: ai-distributed-tracing
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-monitor/app/distributed-trace-data
     question: |-
       A frontend (App Service) calls a backend (Container Apps) over HTTP. Both are instrumented and send telemetry to the same Application Insights resource. In the transaction search, however, the frontend request and the backend request show up as **two unrelated operations** with different `operation_Id` values.
 
@@ -81,6 +85,8 @@ questions:
 
       For it to work, the outgoing call must be instrumented (e.g. `requests`/`httpx` instrumentation in the Distro) and the receiving side must extract the header (FastAPI instrumentation). For messaging (Service Bus, Event Grid), context travels in message properties (`Diagnostic-Id` / `traceparent`).
   - id: ai-sampling
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-sampling
     question: |-
       An API produces so much telemetry that the Application Insights bill has become a problem. You want to cut the volume by about 90% while keeping **complete, correlated traces** for the requests that are kept, and statistically correct request counts in charts.
 
@@ -116,4 +122,460 @@ questions:
       requests
       | where timestamp > ago(1h)
       | summarize RequestCount = sum(itemCount) by bin(timestamp, 5m)
+      ```
+  - id: ai-connection-string
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-monitor/app/connection-strings
+    question: |-
+      The Python app calls `configure_azure_monitor()` **without arguments**. Where does the distro read the Application Insights destination from?
+    answers:
+      - id: a
+        text: The `APPINSIGHTS_INSTRUMENTATIONKEY` setting only
+        why: |-
+          Instrumentation-key-only ingestion is retired. The distro expects a full connection string.
+      - id: b
+        text: A local `applicationinsights.json` file
+        why: |-
+          That file configures the Java agent. The Python distro does not read it.
+      - id: c
+        text: "The `APPLICATIONINSIGHTS_CONNECTION_STRING` variable"
+        correct: true
+        why: |-
+          Without an explicit `connection_string` argument, the distro reads this environment variable (`APPLICATIONINSIGHTS_CONNECTION_STRING`), which App Service and Functions also use.
+      - id: d
+        text: "The Azure CLI's default subscription and region"
+        why: |-
+          Telemetry goes to an Application Insights resource identified by its connection string, not to a subscription.
+    explanation: |-
+      A connection string contains the instrumentation key plus regional ingestion and live endpoints: `InstrumentationKey=...;IngestionEndpoint=https://<region>.in.applicationinsights.azure.com/;LiveEndpoint=...`. Pass it as `configure_azure_monitor(connection_string=...)` or set `APPLICATIONINSIGHTS_CONNECTION_STRING`.
+  - id: ai-custom-span
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify
+    question: |-
+      You want the **embedding step** of a request to appear as its own operation, with its duration, in the end-to-end transaction view. What do you add in Python?
+    answers:
+      - id: a
+        text: "`with tracer.start_as_current_span(\"embed\"):` around the step"
+        correct: true
+        why: |-
+          A span measures one unit of work. Started as the current span, it becomes a child of the request span and appears in the transaction with its duration.
+      - id: b
+        text: "`logging.info(\"embed started\")` before the step"
+        why: |-
+          A log line records a message, not a duration, and does not appear as an operation in the timeline.
+      - id: c
+        text: "`meter.create_counter(\"embed\").add(1)` after the step"
+        why: |-
+          A counter counts occurrences. It does not show where time went in a specific request.
+      - id: d
+        text: "`print(time.time())` before and after the step"
+        why: |-
+          Printing timestamps produces unstructured output that Application Insights cannot correlate with the request.
+    explanation: |-
+      ```python
+      from opentelemetry import trace
+      tracer = trace.get_tracer(__name__)
+
+      with tracer.start_as_current_span("embed") as span:
+          span.set_attribute("chunks", len(chunks))
+          vectors = embed(chunks)
+      ```
+
+      Internal spans appear as dependencies of type InProc under the request.
+  - id: ai-log-table
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify
+    question: |-
+      With the Azure Monitor OpenTelemetry Distro, a Python app writes `logger.warning("Low recall")` using the standard `logging` module. In which Application Insights table does it appear?
+    answers:
+      - id: a
+        text: "`requests`"
+        why: |-
+          `requests` holds incoming operations (server spans), not log messages.
+      - id: b
+        text: "`customEvents`"
+        why: |-
+          Custom events are a specific telemetry type for business events. Standard log records go elsewhere.
+      - id: c
+        text: "`dependencies`"
+        why: |-
+          Dependencies are outgoing calls and internal spans. Logs are not stored there.
+      - id: d
+        text: "`traces`"
+        correct: true
+        why: |-
+          Log records become trace telemetry in the `traces` table (`AppTraces` in the workspace), with severity and correlation IDs.
+    explanation: |-
+      Mapping in Application Insights:
+
+      | OpenTelemetry | Table |
+      |---|---|
+      | server / consumer spans | `requests` |
+      | client / producer / internal spans | `dependencies` |
+      | logs | `traces` |
+      | exceptions | `exceptions` |
+      | metrics | `customMetrics` / performance counters |
+  - id: ai-role-name
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-configuration
+    question: |-
+      Three services send telemetry to one Application Insights resource, and they all appear as **"unknown_service"**. How do you give each its own name in the application map?
+    answers:
+      - id: a
+        text: Create a separate Application Insights resource per service
+        why: |-
+          Separate resources would work around it, but you lose the shared map and end-to-end view. Naming is the proper fix.
+      - id: b
+        text: "Set the `service.name` resource attribute"
+        correct: true
+        why: |-
+          `service.name` (settable with `OTEL_SERVICE_NAME`) maps to the cloud role name. Each service setting its own name appears as its own node in the application map.
+      - id: c
+        text: Add a custom dimension called `role` to every log
+        why: |-
+          Custom dimensions on some logs do not set the role name used by the application map.
+      - id: d
+        text: Use different instrumentation keys in one connection string
+        why: |-
+          A connection string has one instrumentation key. This does not name the service.
+    explanation: |-
+      Resource attributes: **`service.name`** → cloud role name (`cloud_RoleName`), **`service.instance.id`** → role instance. Set them with `OTEL_SERVICE_NAME` / `OTEL_RESOURCE_ATTRIBUTES` or a `Resource` passed to `configure_azure_monitor`.
+  - id: ai-workspace-based
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-monitor/app/create-workspace-resource
+    question: |-
+      Where is telemetry of a **workspace-based** Application Insights resource actually stored?
+    answers:
+      - id: a
+        text: "In a linked Log Analytics workspace"
+        correct: true
+        why: |-
+          Workspace-based Application Insights stores data in a linked Log Analytics workspace, in tables such as `AppRequests`, `AppDependencies` and `AppTraces`.
+      - id: b
+        text: In a storage account you choose at creation
+        why: |-
+          Storage can be a diagnostic export destination, but it is not where Application Insights stores telemetry.
+      - id: c
+        text: In a Cosmos DB account managed by Microsoft
+        why: |-
+          Telemetry is stored in Azure Monitor Logs, not in Cosmos DB.
+      - id: d
+        text: Only in memory, for the Live Metrics stream
+        why: |-
+          Live Metrics is a real-time view and keeps nothing. Normal telemetry is stored durably.
+    explanation: |-
+      Classic Application Insights resources are retired; resources are now **workspace-based**. In the Application Insights view you query `requests`, `dependencies`, `traces`; in the workspace the same data lives in `AppRequests`, `AppDependencies`, `AppTraces` with slightly different column names. Retention and access are managed by the workspace.
+  - id: ai-traceparent
+    difficulty: medium
+    article: https://www.w3.org/TR/trace-context/
+    question: |-
+      Service A calls service B over HTTP. Which header carries the **W3C trace context** so B's spans join A's trace?
+    answers:
+      - id: a
+        text: "`Request-Id`"
+        why: |-
+          `Request-Id` belongs to the legacy Application Insights correlation protocol, replaced by W3C trace context.
+      - id: b
+        text: "`X-Correlation-ID`"
+        why: |-
+          A common custom header, but not part of the W3C standard and not understood by OpenTelemetry propagators by default.
+      - id: c
+        text: "`traceparent`"
+        correct: true
+        why: |-
+          `traceparent` carries version, trace ID, parent span ID and flags (`00-<trace-id>-<span-id>-01`). Instrumented clients add it, and servers continue the trace.
+      - id: d
+        text: "`x-ms-request-charge`"
+        why: |-
+          This is a Cosmos DB response header with the RU cost, unrelated to tracing.
+    explanation: |-
+      W3C Trace Context headers: **`traceparent`** (`00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01`) and optional **`tracestate`** for vendor data. In Application Insights the trace ID becomes `operation_Id` and the parent span becomes `operation_ParentId`.
+  - id: ai-custom-metric
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify
+    question: |-
+      You want to record the **distribution of retrieval latencies** (to chart p50/p95), as a metric rather than per-request spans. Which OpenTelemetry instrument fits?
+    answers:
+      - id: a
+        text: A counter
+        why: |-
+          Counters only add up values. They cannot show percentiles of individual measurements.
+      - id: b
+        text: An up-down counter
+        why: |-
+          Up-down counters track values that rise and fall, such as queue length. Not latency distributions.
+      - id: c
+        text: An observable gauge
+        why: |-
+          A gauge reports a current value on each collection. It does not aggregate many measurements into a distribution.
+      - id: d
+        text: A histogram
+        correct: true
+        why: |-
+          Histograms aggregate measurements into buckets, which supports percentiles and averages of latency.
+    explanation: |-
+      ```python
+      from opentelemetry import metrics
+      meter = metrics.get_meter(__name__)
+      latency = meter.create_histogram("retrieval.latency", unit="ms")
+      latency.record(elapsed_ms, {"index": "docs"})
+      ```
+
+      Instruments: **Counter**, **UpDownCounter**, **Histogram**, **observable** (async) gauges and counters. Custom metrics appear in `customMetrics`.
+  - id: ai-span-kind-mapping
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify
+    question: |-
+      A message consumer creates a span with `SpanKind.CONSUMER` for each processed Service Bus message. In which Application Insights table does that span appear?
+    answers:
+      - id: a
+        text: "`requests`"
+        correct: true
+        why: |-
+          Server and consumer spans represent incoming work, so they map to `requests`. That makes each processed message an operation of its own.
+      - id: b
+        text: "`dependencies`"
+        why: |-
+          Client, producer and internal spans map to `dependencies`. Consumer spans are incoming work.
+      - id: c
+        text: "`traces`"
+        why: |-
+          `traces` holds log records written through logging, not spans.
+      - id: d
+        text: "`customEvents`"
+        why: |-
+          Custom events are explicitly tracked business events. Span kinds do not map there.
+    explanation: |-
+      Span kind mapping: **SERVER, CONSUMER → `requests`**; **CLIENT, PRODUCER, INTERNAL → `dependencies`**. The producer span when sending and the consumer span when receiving share the trace, which is how a message flow appears end-to-end.
+  - id: ai-exceptions
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify
+    question: |-
+      Inside a span, the code catches an exception, handles it and continues. You still want the exception **recorded in Application Insights**, linked to the request. What should you do?
+    answers:
+      - id: a
+        text: Re-raise the exception so the framework logs it
+        why: |-
+          Re-raising changes behavior and fails the request, which you did not want.
+      - id: b
+        text: Call `span.record_exception(e)` on the current span
+        correct: true
+        why: |-
+          `record_exception` adds an exception event to the span. Exporters turn it into an exception item correlated with the operation.
+      - id: c
+        text: Write the exception text with `print()`
+        why: |-
+          Console output is not exported as exception telemetry and has no correlation.
+      - id: d
+        text: Create a new Application Insights resource for errors
+        why: |-
+          Where telemetry goes is not the problem. The exception was simply never recorded.
+    explanation: |-
+      Ways exceptions reach the `exceptions` table: unhandled exceptions in instrumented frameworks, `logger.exception(...)` via the logging integration, and `span.record_exception(e)` (often with `span.set_status(Status(StatusCode.ERROR))`).
+  - id: ai-live-metrics
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-monitor/app/live-stream
+    question: |-
+      During a deployment you want to watch **requests, failures and CPU in near real time** (about one second latency), without waiting for ingestion into tables. Which feature do you use?
+    answers:
+      - id: a
+        text: Log Analytics queries with `ago(1m)`
+        why: |-
+          Stored telemetry has ingestion latency, usually in minutes. Not real time.
+      - id: b
+        text: Availability tests every 5 minutes
+        why: |-
+          Availability tests probe from outside on a schedule. They do not stream the app's own telemetry.
+      - id: c
+        text: Workbooks with auto-refresh
+        why: |-
+          Workbooks query stored data, so they inherit the ingestion delay.
+      - id: d
+        text: Live Metrics (enabled in the distro)
+        correct: true
+        why: |-
+          Live Metrics streams selected metrics and samples directly from the app with about one-second latency. It is enabled by default in the distro, or with `enable_live_metrics=True` in older versions.
+    explanation: |-
+      **Live Metrics** is for real-time monitoring during deployments and incidents. Data is not stored. For historical analysis use the tables (`requests`, `dependencies`...) with KQL, alerts and workbooks.
+  - id: ai-entra-ingestion
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-monitor/app/azure-ad-authentication
+    question: |-
+      Security requires that **only authenticated apps** can send telemetry to an Application Insights resource, so a leaked connection string cannot be used to inject fake data. What should you configure?
+    answers:
+      - id: a
+        text: Rotate the instrumentation key monthly
+        why: |-
+          Instrumentation keys cannot be rotated like secrets, and the connection string is not a secret in the first place.
+      - id: b
+        text: "Entra ID ingestion auth, with local auth disabled"
+        correct: true
+        why: |-
+          With local authentication disabled, ingestion requires an Entra token. Grant the app's identity **Monitoring Metrics Publisher** and pass a credential to the exporter.
+      - id: c
+        text: A private endpoint for the Application Insights resource
+        why: |-
+          Network isolation (via Azure Monitor Private Link Scope) helps, but anyone inside the network could still ingest with the connection string.
+      - id: d
+        text: "Sampling at 10 percent to limit any fake data"
+        why: |-
+          Sampling reduces volume, not who can send data.
+    explanation: |-
+      Entra ID-based ingestion: `configure_azure_monitor(connection_string=..., credential=ManagedIdentityCredential())`, role **Monitoring Metrics Publisher** on the Application Insights resource, and `DisableLocalAuth = true` to reject unauthenticated telemetry.
+  - id: ai-sdk-instrumentation
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-enable
+    question: |-
+      A FastAPI app calls Azure OpenAI with `requests` and queries PostgreSQL with `psycopg2`. After calling `configure_azure_monitor()`, which dependencies appear **without extra code**?
+    answers:
+      - id: a
+        text: None; every outgoing call needs a manual span
+        why: |-
+          The distro bundles instrumentation libraries for common packages, so manual spans are not needed for them.
+      - id: b
+        text: Only the FastAPI requests, not outgoing calls
+        why: |-
+          Outgoing calls through supported libraries are instrumented as dependencies too.
+      - id: c
+        text: Incoming requests plus HTTP and PostgreSQL calls
+        correct: true
+        why: |-
+          The distro includes instrumentations for FastAPI, `requests`, `psycopg2` and others, so requests and both dependency types are collected automatically.
+      - id: d
+        text: Only calls made with Azure SDK clients
+        why: |-
+          Azure SDK calls are instrumented, but so are the other supported libraries.
+    explanation: |-
+      The Python distro bundles instrumentations for Django, FastAPI, Flask, `requests`, `urllib`/`urllib3`, `psycopg2` and Azure SDK clients. For other libraries, add the OpenTelemetry contrib instrumentation package or create spans manually.
+  - id: ai-sampling-consistency
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-sampling
+    question: |-
+      Two services each sample at 25%. Why do end-to-end transactions still appear **complete** (not missing half their spans) in Application Insights?
+    answers:
+      - id: a
+        text: Each service independently keeps a random 25% of its spans
+        why: |-
+          Independent random sampling would break transactions: one service might keep a span while the other drops its child.
+      - id: b
+        text: Application Insights reconstructs dropped spans from logs
+        why: |-
+          Dropped telemetry is not reconstructed. Missing spans simply do not exist.
+      - id: c
+        text: Sampling only applies to logs, never to spans
+        why: |-
+          Sampling targets traces (spans) first. Logs inside sampled-out traces are typically dropped too.
+      - id: d
+        text: The decision is derived from the trace ID, so every service agrees
+        correct: true
+        why: |-
+          Trace-ID-ratio sampling hashes the trace ID, and the decision propagates in `traceparent` flags. Every service keeps or drops the same traces.
+    explanation: |-
+      OpenTelemetry samplers such as `TraceIdRatioBased` (or Azure Monitor's ratio sampler) make the decision from the **trace ID**, and `ParentBased` samplers honor the parent's decision from the `sampled` flag in `traceparent`. Application Insights also stores the sample rate (`itemCount`) so counts can be extrapolated; use `sum(itemCount)` instead of `count()` in KQL.
+  - id: ai-itemcount
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-sampling
+    question: |-
+      Sampling is enabled at 20%. A KQL query `requests | where timestamp > ago(1h) | count` returns **1,000**. Approximately how many requests did the app actually serve?
+    answers:
+      - id: a
+        text: About 1,000, since sampling is corrected automatically by `count`
+        why: |-
+          `count` counts stored rows. It does not compensate for sampling.
+      - id: b
+        text: About 200, because only 20% of the rows are real
+        why: |-
+          All stored rows are real requests; the issue is the ones that were not stored.
+      - id: c
+        text: About 5,000; use `summarize sum(itemCount)` to get it
+        correct: true
+        why: |-
+          Each stored item represents `itemCount` original items (5 at 20% sampling). Summing `itemCount` gives the estimated real count.
+      - id: d
+        text: It cannot be estimated once sampling is enabled
+        why: |-
+          It can: Application Insights records the sample rate per item precisely for this purpose.
+    explanation: |-
+      With sampling, use `summarize sum(itemCount)` for counts and rates. The built-in Application Insights charts already do this. Averages and percentiles of durations remain valid estimates without adjustment.
+  - id: ai-sb-propagation
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-monitor/app/distributed-trace-data
+    question: |-
+      An API sends a message to Service Bus, and a worker processes it. Both use OpenTelemetry. The worker's spans appear as a **separate, unrelated trace**. What is the most likely cause?
+    answers:
+      - id: a
+        text: "No trace context in the message properties"
+        correct: true
+        why: |-
+          Across a queue there is no HTTP header. The producer must inject the context (for example `traceparent` / `Diagnostic-Id`) into message properties, and the consumer must extract it to link the trace.
+      - id: b
+        text: Service Bus always breaks traces by design
+        why: |-
+          Azure SDKs for Service Bus propagate trace context in message properties when tracing is enabled.
+      - id: c
+        text: The two services use different sampling rates
+        why: |-
+          Different sampling might drop spans, but it would not create a new, unrelated trace ID.
+      - id: d
+        text: The worker must use the same connection string format as the API
+        why: |-
+          Both may send to the same resource; the connection string does not carry trace context.
+    explanation: |-
+      Context propagation needs a carrier: HTTP headers for calls, **message application properties** for messaging. The Azure Service Bus SDK, with tracing enabled (OpenTelemetry plugin for Azure Core), adds `Diagnostic-Id`/`traceparent` on send and links the processing span on receive. Custom producers/consumers must use `propagate.inject` / `propagate.extract`.
+  - id: ai-span-processor
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify
+    question: |-
+      Health probe requests to `/healthz` make up **60% of all request telemetry** and inflate costs. You want to **drop them before export**, without touching sampling for real traffic. What should you do?
+    answers:
+      - id: a
+        text: Lower the sampling ratio for the whole app
+        why: |-
+          This would also drop real requests, which the requirement forbids.
+      - id: b
+        text: Remove the health probe from the platform
+        why: |-
+          Health probes keep the platform informed. Removing them hurts availability.
+      - id: c
+        text: Delete the rows from the table with a scheduled query
+        why: |-
+          You would still pay for ingestion, and you cannot delete individual rows from Azure Monitor tables this way.
+      - id: d
+        text: "Filter `/healthz` out before export"
+        correct: true
+        why: |-
+          FastAPI/Flask instrumentations support excluded URLs (for example `OTEL_PYTHON_FASTAPI_EXCLUDED_URLS`), and custom processors can filter spans before export.
+    explanation: |-
+      Ways to reduce telemetry volume: excluded URLs in instrumentations, custom **span processors** (drop or modify spans before export), sampling (statistically), and lowering log levels. Filtering at the source saves both ingestion cost and noise.
+  - id: ai-parent-child-kql
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete
+    question: |-
+      You want a KQL query that lists the dependencies called **directly** by each slow request (not the whole trace). Which join condition links a request to its direct child dependencies?
+    answers:
+      - id: a
+        text: "`requests.operation_Id == dependencies.operation_Id`"
+        why: |-
+          `operation_Id` is the trace ID. It matches every dependency in the whole trace, including calls made by other services and nested spans.
+      - id: b
+        text: "`requests.id == dependencies.operation_ParentId`"
+        correct: true
+        why: |-
+          A request's `id` is its span ID. A dependency whose `operation_ParentId` equals it is a direct child of that request.
+      - id: c
+        text: "`requests.cloud_RoleName == dependencies.cloud_RoleName`"
+        why: |-
+          This matches every dependency from the same service, across all requests. It has nothing to do with parent-child links.
+      - id: d
+        text: "`requests.timestamp == dependencies.timestamp`"
+        why: |-
+          Timestamps of a request and its dependencies differ, and equal timestamps would not imply any relationship.
+    explanation: |-
+      Correlation fields in Application Insights: `operation_Id` = **trace ID** (whole transaction), `id` = **span ID** of the item, `operation_ParentId` = span ID of the **parent**. Example:
+
+      ```kusto
+      requests
+      | where duration > 2s
+      | join kind=inner (dependencies) on $left.id == $right.operation_ParentId
+      | project name, duration, dependency = name1, depDuration = duration1
       ```

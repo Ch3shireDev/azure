@@ -5,6 +5,8 @@ title: Azure App Configuration
 summary: Labels, feature flags, sentinel key refresh
 questions:
   - id: appconfig-labels
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-app-configuration/concept-key-value
     question: |-
       You keep settings for the `dev`, `test` and `prod` environments in one App Configuration store. The key `RagApi:ChunkSize` has a different value in each environment. Each environment should load its own value with fallback to a shared default.
 
@@ -46,6 +48,8 @@ questions:
       - **Key Vault references**: the setting points to a secret; the client resolves it with its own identity.
       - **Snapshots**: an immutable set of settings for safe deployments.
   - id: appconfig-feature-flag
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-app-configuration/concept-feature-management
     question: |-
       You want to enable a new reranking model for **10% of users**, with each user consistently in or out of the group across sessions. You use App Configuration and the Feature Management library.
 
@@ -78,6 +82,8 @@ questions:
 
       **Variant feature flags** extend this with variants (e.g. different model names) for A/B tests, combined with telemetry in Application Insights.
   - id: appconfig-sentinel
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-app-configuration/enable-dynamic-configuration-aspnet-core
     question: |-
       A running app loads about 40 settings from App Configuration. When an administrator changes several related settings, the app sometimes picks up **some** of the new values before the rest, which leaves it in an inconsistent state for a while. It also generates a lot of requests to the store.
 
@@ -115,3 +121,439 @@ questions:
       ```
 
       An alternative to polling: subscribe to App Configuration events via **Event Grid** (`KeyValueModified`) and trigger a refresh on demand.
+  - id: appconfig-purpose
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-app-configuration/overview
+    question: |-
+      Ten microservices share settings such as model names, timeouts and feature switches. You want **one central place** to manage them, with labels per environment and dynamic updates. Which service is designed for this?
+    answers:
+      - id: a
+        text: Azure Key Vault
+        why: |-
+          Key Vault is for secrets, keys and certificates. It lacks labels, feature flags and is not meant as a high-volume configuration store.
+      - id: b
+        text: Azure App Configuration
+        correct: true
+        why: |-
+          App Configuration centralizes key-value settings and feature flags, with labels, history, snapshots and dynamic refresh in client libraries.
+      - id: c
+        text: App settings on each App Service app
+        why: |-
+          App settings are per app. Ten services would mean ten copies to keep in sync.
+      - id: d
+        text: A shared Azure Files share with a JSON file
+        why: |-
+          It centralizes a file but offers no labels, access control per key, history or refresh mechanism.
+    explanation: |-
+      **App Configuration** for non-secret settings and feature flags; **Key Vault** for secrets, referenced from App Configuration with Key Vault references. Apps read both through the App Configuration provider.
+  - id: appconfig-data-reader
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-app-configuration/concept-enable-rbac
+    question: |-
+      An app reads settings from App Configuration with its managed identity. Following least privilege, which role should it get on the store?
+    answers:
+      - id: a
+        text: App Configuration Data Owner
+        why: |-
+          Data Owner can also write and delete key-values. More than an app that only reads needs.
+      - id: b
+        text: "Contributor on the store"
+        why: |-
+          Contributor manages the store resource (control plane). It does not grant data plane access to key-values when using Entra ID.
+      - id: c
+        text: "Reader on the resource group"
+        why: |-
+          Reader shows the resource in the portal, but it cannot read key-values through Entra ID authentication.
+      - id: d
+        text: App Configuration Data Reader
+        correct: true
+        why: |-
+          Data Reader allows reading key-values and feature flags, which is all the app needs.
+    explanation: |-
+      App Configuration data roles: **App Configuration Data Owner** (read/write/delete) and **App Configuration Data Reader** (read). Using Entra ID instead of access keys lets you disable local authentication on the store.
+  - id: appconfig-key-hierarchy
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-app-configuration/concept-key-value
+    question: |-
+      Keys in a store follow the convention `RagApi:Search:TopK`, `RagApi:Search:MinScore`, `Billing:Currency`. How do you load **only the RagApi settings**?
+    answers:
+      - id: a
+        text: Use the key filter `RagApi:*`
+        correct: true
+        why: |-
+          Key filters support a trailing `*` wildcard for prefixes. `RagApi:*` loads every key starting with `RagApi:`.
+      - id: b
+        text: Use the label filter `RagApi`
+        why: |-
+          Labels are a separate dimension (for example environment). The keys here have no `RagApi` label.
+      - id: c
+        text: Use the key filter `*:Search:*`
+        why: |-
+          Wildcards are only supported as a suffix, and this would not include all RagApi settings anyway.
+      - id: d
+        text: Create a separate store for each app
+        why: |-
+          Possible, but unnecessary. Key prefixes and filters exist exactly to share one store.
+    explanation: |-
+      Keys are flat strings; delimiters like `:` or `/` create a hierarchy by convention. Clients select settings with **key filters** (exact or prefix `*`) and **label filters**. Providers can also trim prefixes so `RagApi:Search:TopK` becomes `Search:TopK` in the app.
+  - id: appconfig-null-label
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-app-configuration/concept-key-value
+    question: |-
+      A key `Search:TopK` exists twice in a store: once with **no label** (value `5`) and once with label `prod` (value `10`). An app loads key-values **without specifying a label filter**. Which value does it get?
+    answers:
+      - id: a
+        text: "`10`, because labeled values win"
+        why: |-
+          Labeled values only win if you ask for that label. Without a label filter, only the unlabeled value is selected.
+      - id: b
+        text: Both values, as a list
+        why: |-
+          The provider returns one value per key. It does not merge labels into lists.
+      - id: c
+        text: "`5`, the value with the null label"
+        correct: true
+        why: |-
+          By default, providers select key-values with the **null (no) label**. To get `prod`, load with `label_filter="prod"`.
+      - id: d
+        text: An error, because the key is ambiguous
+        why: |-
+          Key + label pairs are unique, so there is no ambiguity. The default filter simply picks the null label.
+    explanation: |-
+      A key-value is identified by **key + label**. The unlabeled (null label) version is the default. A common pattern: load the null label first, then the environment label (for example `prod`), so environment-specific values override the defaults.
+  - id: appconfig-feature-flag-prefix
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-app-configuration/concept-feature-management
+    question: |-
+      How are **feature flags** stored in App Configuration?
+    answers:
+      - id: a
+        text: In a separate store type that only holds flags
+        why: |-
+          Flags live in the same store as regular configuration. There is no special store type.
+      - id: b
+        text: As key-values with the prefix `.appconfig.featureflag/`
+        correct: true
+        why: |-
+          A feature flag is a key-value whose key starts with `.appconfig.featureflag/` and whose value is a JSON document with `enabled` and conditions.
+      - id: c
+        text: As Key Vault secrets referenced from the store
+        why: |-
+          Feature flags are not secrets, and they are not stored in Key Vault.
+      - id: d
+        text: As tags on the App Configuration resource
+        why: |-
+          Resource tags are ARM metadata. The feature management libraries do not read them.
+    explanation: |-
+      Feature flags are special key-values with a reserved prefix and a JSON schema (`id`, `enabled`, `conditions.client_filters`). The **Feature Management** libraries (`FeatureManager` in .NET, `featuremanagement` in Python) evaluate them, including filters.
+  - id: appconfig-kv-reference-identity
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-app-configuration/use-key-vault-references-dotnet-core
+    question: |-
+      A Key Vault reference in App Configuration points to `OpenAIKey`. The app loads configuration successfully, but resolving that setting fails with **403 from Key Vault**. The App Configuration store's identity has Secrets User on the vault. What is wrong?
+    answers:
+      - id: a
+        text: The store's identity needs Secrets Officer instead
+        why: |-
+          The store's identity is not used to resolve references at all, so changing its role changes nothing.
+      - id: b
+        text: Key Vault references require access keys on the store
+        why: |-
+          References work with Entra ID authentication. The 403 comes from Key Vault, not App Configuration.
+      - id: c
+        text: "The app's own identity needs access to the secret"
+        correct: true
+        why: |-
+          App Configuration only stores the secret URI. The **client application** resolves it by calling Key Vault with its own credential.
+      - id: d
+        text: The reference must use a versioned secret URI
+        why: |-
+          Versioned and versionless URIs both work. The problem is authorization.
+    explanation: |-
+      Key Vault references in App Configuration: the value is `{"uri": "https://kv-ai.vault.azure.net/secrets/OpenAIKey"}` with content type `application/vnd.microsoft.appconfig.keyvaultref+json`. The provider fetches the secret using the credential you configure (`keyvault_credential` in Python, `ConfigureKeyVault` in .NET). That identity needs **Key Vault Secrets User**.
+  - id: appconfig-label-override
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-app-configuration/howto-labels-aspnet-core
+    question: |-
+      You want production to use **default values** for most settings and override only a few with `prod`-labeled values. How should the app load configuration?
+    answers:
+      - id: a
+        text: Load only the `prod` label
+        why: |-
+          Settings that exist only with the null label would be missing entirely.
+      - id: b
+        text: Load the null label first, then the `prod` label
+        correct: true
+        why: |-
+          Later selectors override earlier ones for the same key. Defaults come from the null label, and `prod` values replace them where they exist.
+      - id: c
+        text: Load the `prod` label first, then the null label
+        why: |-
+          The null label would then override the production values, the opposite of what you want.
+      - id: d
+        text: Use the label filter `*` to load all labels at once
+        why: |-
+          Loading all labels gives multiple values per key with no defined winner. It is not a layering strategy.
+    explanation: |-
+      Python provider example:
+
+      ```python
+      from azure.appconfiguration.provider import load, SettingSelector
+      config = load(endpoint=url, credential=cred, selects=[
+          SettingSelector(key_filter="RagApi:*", label_filter="\0"),   # null label
+          SettingSelector(key_filter="RagApi:*", label_filter="prod"),
+      ])
+      ```
+
+      Last selector wins for duplicate keys.
+  - id: appconfig-targeting-filter
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-app-configuration/howto-targetingfilter
+    question: |-
+      A new RAG prompt should be enabled for **the beta-testers group plus 10% of all other users**, and each user must get a **consistent** experience across requests. Which feature filter fits?
+    answers:
+      - id: a
+        text: The time window filter
+        why: |-
+          Time windows enable a flag between dates for everyone. They do not target groups or percentages of users.
+      - id: b
+        text: The percentage filter
+        why: |-
+          The percentage filter randomly enables the flag per evaluation, so the same user can see different behavior on each request.
+      - id: c
+        text: A custom filter based on the server name
+        why: |-
+          Server-based rollout would split by instance, not by user, and users would bounce between experiences.
+      - id: d
+        text: The targeting filter
+        correct: true
+        why: |-
+          Targeting enables flags for specific users or groups and a default percentage of the rest, evaluated consistently per user.
+    explanation: |-
+      Built-in feature filters: **percentage** (random per evaluation), **time window** (start/end), **targeting** (users, groups, rollout percentages, consistent per user). Targeting needs a targeting context, such as the user ID and groups, from the app.
+  - id: appconfig-snapshot
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-app-configuration/concept-snapshots
+    question: |-
+      You want each deployment to use an **immutable set of configuration** that cannot change after release, so you can roll back exactly. Which App Configuration feature provides this?
+    answers:
+      - id: a
+        text: Snapshots
+        correct: true
+        why: |-
+          A snapshot captures selected key-values at a point in time and is immutable. Apps can load configuration from a named snapshot.
+      - id: b
+        text: Labels named after each release
+        why: |-
+          Labels help, but labeled key-values can still be edited after release. They are not immutable.
+      - id: c
+        text: Revision history (point-in-time restore)
+        why: |-
+          History lets you see or restore past values, but it is not an immutable artifact apps load from directly.
+      - id: d
+        text: Geo-replication to a second region
+        why: |-
+          Replicas copy the store for resilience. Their content still changes with the primary.
+    explanation: |-
+      **Snapshots** are named, immutable collections of key-values built from filters. Use them for safe deployments: the app references a snapshot name, and rollback means pointing back to the previous snapshot. Snapshots can be archived and recovered within a retention period.
+  - id: appconfig-refresh-interval
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-app-configuration/enable-dynamic-configuration-python
+    question: |-
+      Dynamic refresh is configured with a sentinel key. You update the sentinel, but the app takes **about 30 seconds** to pick up the change. Why?
+    answers:
+      - id: a
+        text: App Configuration replicates writes for 30 seconds
+        why: |-
+          Writes are visible immediately on the store. The delay is on the client side.
+      - id: b
+        text: The sentinel key must be deleted and recreated
+        why: |-
+          Changing the sentinel's value is enough. Deleting it is not required.
+      - id: c
+        text: "The provider waits for its refresh interval"
+        correct: true
+        why: |-
+          The provider caches values and only polls the sentinel when the refresh interval (30 seconds by default) has passed and refresh is called.
+      - id: d
+        text: The app must restart to load new configuration
+        why: |-
+          Dynamic refresh exists precisely to avoid restarts. The new values arrive after the next refresh check.
+    explanation: |-
+      Refresh is pull-based: the app calls refresh (middleware in ASP.NET Core, `config.refresh()` in Python), and the provider checks the watched keys only when the **refresh interval** has elapsed (default 30 seconds). Lowering the interval increases requests against the store. For push-style updates, use Event Grid notifications.
+  - id: appconfig-disable-keys
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-app-configuration/concept-enable-rbac
+    question: |-
+      Security wants App Configuration accessible **only with Microsoft Entra identities**, so leaked connection strings are useless. What should you do?
+    answers:
+      - id: a
+        text: Rotate the access keys every week
+        why: |-
+          Rotation limits the lifetime of a leak, but keys still work while valid.
+      - id: b
+        text: Use read-only access keys for all apps
+        why: |-
+          Read-only keys still expose configuration to anyone who has them.
+      - id: c
+        text: "Move all the settings into Key Vault instead"
+        why: |-
+          It changes where values live instead of securing the store, and loses App Configuration features.
+      - id: d
+        text: Disable access key authentication on the store
+        correct: true
+        why: |-
+          With local authentication disabled, connection strings stop working. Clients must authenticate with Entra ID and hold a data role.
+    explanation: |-
+      Set `disableLocalAuth` (`az appconfig update --disable-local-auth true`) after moving clients to `DefaultAzureCredential` with the **App Configuration Data Reader/Owner** roles. The same pattern applies to Cosmos DB, Service Bus, Storage and Event Grid.
+  - id: appconfig-provider-python
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-app-configuration/quickstart-python-provider
+    question: |-
+      Which Python package lets an app **load App Configuration settings into a dictionary-like object**, with Key Vault reference resolution and refresh support?
+    answers:
+      - id: a
+        text: "`azure-appconfiguration-provider`"
+        correct: true
+        why: |-
+          The provider package exposes `load()`, which returns a mapping of settings and handles selectors, trimming, Key Vault references and refresh.
+      - id: b
+        text: "`azure-keyvault-secrets`"
+        why: |-
+          This is the Key Vault secrets SDK. It does not read App Configuration.
+      - id: c
+        text: "`python-dotenv` with a `.env` file"
+        why: |-
+          It loads `.env` files from disk, with no connection to App Configuration.
+      - id: d
+        text: "`azure-mgmt-appconfiguration`"
+        why: |-
+          The management SDK creates and configures stores (control plane). It is not meant for loading settings into an app.
+    explanation: |-
+      Two Python packages: **`azure-appconfiguration`** (low-level client: get/set key-values) and **`azure-appconfiguration-provider`** (high-level: `load()` into a dict, selectors, trim prefixes, Key Vault references, feature flags, refresh). Apps usually want the provider.
+  - id: appconfig-sentinel-why
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-app-configuration/enable-dynamic-configuration-aspnet-core
+    question: |-
+      Why does Microsoft recommend watching a single **sentinel key** with "refresh all" instead of watching every configuration key?
+    answers:
+      - id: a
+        text: Watching more than one key is not supported
+        why: |-
+          You can register several keys to watch. The sentinel pattern is a recommendation, not a limitation.
+      - id: b
+        text: Sentinel keys are cheaper because they are not billed
+        why: |-
+          A sentinel is an ordinary key-value, billed like any other request.
+      - id: c
+        text: "It applies related changes together with fewer requests"
+        correct: true
+        why: |-
+          You update several values, then the sentinel last. Clients reload everything at once, avoiding a mix of old and new values, and only one key is polled.
+      - id: d
+        text: Only sentinel keys can trigger Event Grid notifications
+        why: |-
+          Every key-value change emits an Event Grid event. The sentinel pattern is about consistency and request volume.
+    explanation: |-
+      Sentinel pattern: register one key (for example `RagApi:Sentinel`) with **refresh all**. Change any number of settings, then update the sentinel. Clients that detect the sentinel change reload all selected key-values together, so related settings switch atomically from the app's point of view.
+  - id: appconfig-geo-replication
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-app-configuration/concept-geo-replication
+    question: |-
+      Apps in two regions read configuration from one store in West Europe. You need **resilience to a regional outage** and lower latency for the second region, without managing two separate stores. What should you use?
+    answers:
+      - id: a
+        text: Geo-replication with a replica in the second region
+        correct: true
+        why: |-
+          Replicas are kept in sync with the store. Providers can fail over between endpoints automatically, and apps can read from the nearest replica.
+      - id: b
+        text: A second store, synced by an export/import pipeline
+        why: |-
+          It works but means two stores, two sets of keys and custom sync, which the requirement wants to avoid.
+      - id: c
+        text: Snapshots copied to the second region
+        why: |-
+          Snapshots are immutable sets within a store. They are not replicated endpoints in another region.
+      - id: d
+        text: Azure Front Door in front of the store
+        why: |-
+          Front Door does not replicate the store. If the region fails, there is nothing behind it to serve.
+    explanation: |-
+      **Geo-replication** (Standard tier and above) adds replicas in other regions. Writes go to the origin and replicate; reads can use replicas. Client providers discover replicas and fail over automatically, which removes App Configuration as a single point of failure.
+  - id: appconfig-event-grid
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-app-configuration/howto-best-practices
+    question: |-
+      Hundreds of app instances poll App Configuration every 30 seconds just to detect **rare** changes, and the store is getting **throttled**. Which approach reduces requests while keeping updates timely?
+    answers:
+      - id: a
+        text: Lower the refresh interval to 5 seconds
+        why: |-
+          More frequent polling makes throttling worse, not better.
+      - id: b
+        text: Disable caching in the provider
+        why: |-
+          Without caching every read hits the store, multiplying the request count.
+      - id: c
+        text: Load all settings on every HTTP request
+        why: |-
+          This turns every user request into a configuration request. Throttling would get dramatically worse.
+      - id: d
+        text: "Refresh on Event Grid change events"
+        correct: true
+        why: |-
+          App Configuration publishes `KeyValueModified` events. Apps (for example via Service Bus) mark configuration as dirty and refresh only when something changed, with a longer interval as a fallback.
+    explanation: |-
+      Best practices to reduce load: a sentinel key, a sensible refresh interval, a single shared client per process, and **push-based refresh** via Event Grid events (`Microsoft.AppConfiguration.KeyValueModified` / `KeyValueDeleted`) for large fleets.
+  - id: appconfig-kv-content-type
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-app-configuration/use-key-vault-references-dotnet-core
+    question: |-
+      A key-value holds `{"uri":"https://kv-ai.vault.azure.net/secrets/OpenAIKey"}`, but the app receives that **JSON string** instead of the secret value. The provider is configured to resolve Key Vault references. What is wrong?
+    answers:
+      - id: a
+        text: The secret URI must include a version
+        why: |-
+          Versionless URIs are valid and resolve to the latest version.
+      - id: b
+        text: The key must start with `.appconfig.keyvault/`
+        why: |-
+          Key names are free-form. The reserved prefix exists for feature flags, not for references.
+      - id: c
+        text: The key-value lacks the Key Vault reference content type
+        correct: true
+        why: |-
+          Providers identify references by content type `application/vnd.microsoft.appconfig.keyvaultref+json`. Created as a plain key-value, the JSON is just a string.
+      - id: d
+        text: The app needs the App Configuration Data Owner role
+        why: |-
+          Reading the key-value works already. Ownership of the store does not change how values are interpreted.
+    explanation: |-
+      Create references with `az appconfig kv set-keyvault --key RagApi:OpenAIKey --secret-identifier <uri>` or in the portal's "Key Vault reference" form. Both set the correct **content type**, which tells providers to resolve the value from Key Vault.
+
+  - id: appconfig-restore
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-app-configuration/howto-import-export-data
+    question: |-
+      A script accidentally overwrote **dozens of key-values** in a store an hour ago. No snapshot exists. How can you bring the store back to its previous state most directly?
+    answers:
+      - id: a
+        text: Recover the store from soft delete
+        why: |-
+          Soft delete protects against deleting the **store**. The store still exists; its values were changed.
+      - id: b
+        text: Re-import the settings from App Service app settings
+        why: |-
+          App Service settings are a different source and probably not identical to the store's previous content.
+      - id: c
+        text: "Run `az appconfig kv restore` to a time"
+        why: |-
+          This is the right tool: revision history lets you restore selected key-values to their state at a given time, within the retention period of the tier.
+        correct: true
+      - id: d
+        text: Delete the changed keys so defaults apply
+        why: |-
+          Deleting values does not bring back the previous ones, and apps may fail without them.
+    explanation: |-
+      App Configuration keeps a **revision history** of key-values (7 days on Free, 30 days on Standard). You can list revisions (`az appconfig revision list`) and **restore** to a point in time (`az appconfig kv restore --datetime ...`), optionally filtered by key and label. For planned releases, snapshots are the stronger tool.

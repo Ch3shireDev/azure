@@ -5,6 +5,8 @@ title: Managed identities
 summary: System- vs user-assigned, DefaultAzureCredential, identity-based connections
 questions:
   - id: mi-user-assigned
+    difficulty: easy
+    article: https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview
     question: |-
       Five Container Apps and two Function Apps need the **same** permissions to Cosmos DB and Key Vault. The apps are frequently deleted and recreated by the CI/CD pipeline. You want role assignments to survive app recreation and be granted **before** the apps exist.
 
@@ -37,6 +39,8 @@ questions:
 
       When a resource has several user-assigned identities, the code must say which one to use (client ID). Both types are service principals in Entra ID with no secrets to manage.
   - id: mi-default-azure-credential
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/developer/python/sdk/authentication/credential-chains
     question: |-
       A Python app runs locally on a developer's machine and in Azure Container Apps with **two user-assigned identities** attached. It uses:
 
@@ -79,6 +83,8 @@ questions:
 
       Same code locally (your CLI login) and in Azure (managed identity) is the core idea. In production, consider `ManagedIdentityCredential` directly to avoid the probing chain.
   - id: mi-identity-connection
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-functions/functions-identity-based-connections-tutorial
     question: |-
       A Function App should receive Service Bus messages **without a connection string**. The trigger uses `connection="SbConn"`, and the Function App has a system-assigned identity.
 
@@ -118,3 +124,440 @@ questions:
       For a user-assigned identity add `<prefix>__credential=managedidentity` and `<prefix>__clientId`.
 
       Data roles: **Azure Service Bus Data Sender / Receiver / Owner**, **Storage Blob Data Reader / Contributor**, **Cosmos DB Built-in Data Contributor** (Cosmos data-plane RBAC, assigned with `az cosmosdb sql role assignment create`).
+  - id: mi-what-is
+    difficulty: easy
+    article: https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview
+    question: |-
+      What is the main benefit of a **managed identity** for an app running on Azure?
+    answers:
+      - id: a
+        text: It encrypts all outbound traffic from the app
+        why: |-
+          Encryption in transit comes from TLS. A managed identity is about authentication, not encryption.
+      - id: b
+        text: It gives the app an Entra identity with no credentials to manage
+        correct: true
+        why: |-
+          Azure creates and rotates the credentials behind the scenes. The app gets tokens for Entra-protected resources without storing any secret.
+      - id: c
+        text: It lets users sign in to the app with their Microsoft account
+        why: |-
+          User sign-in is handled by App Service authentication or MSAL. Managed identities authenticate the app itself.
+      - id: d
+        text: It grants the app Owner rights on its resource group
+        why: |-
+          A managed identity starts with **no** permissions. You grant roles explicitly.
+    explanation: |-
+      A managed identity is a special **service principal** in Microsoft Entra ID, tied to Azure resources. Code requests tokens from a local endpoint (IMDS or the App Service identity endpoint), usually through `azure-identity`. You still need **role assignments** for each target resource.
+  - id: mi-system-lifecycle
+    difficulty: easy
+    article: https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview
+    question: |-
+      What happens to a **system-assigned** managed identity when its web app is **deleted**?
+    answers:
+      - id: a
+        text: It is deleted together with the web app
+        correct: true
+        why: |-
+          A system-assigned identity shares the lifecycle of its resource. Deleting the resource deletes the identity (its role assignments are left orphaned).
+      - id: b
+        text: It remains and can be attached to another app
+        why: |-
+          That describes a user-assigned identity, which is a standalone resource.
+      - id: c
+        text: It is converted into a user-assigned identity
+        why: |-
+          Azure never converts identity types automatically.
+      - id: d
+        text: It is disabled but kept for 90 days
+        why: |-
+          There is no retention period for system-assigned identities. They are removed with the resource.
+    explanation: |-
+      | | System-assigned | User-assigned |
+      |---|---|---|
+      | Created | with the resource | as its own resource |
+      | Lifecycle | tied to the resource | independent |
+      | Sharing | one resource only | many resources |
+      | Typical use | single app, simple | shared identity, pre-assigned roles |
+  - id: mi-role-assignment-cmd
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/role-based-access-control/role-assignments-cli
+    question: |-
+      A web app's system-assigned identity has principal ID `1111-...`. Which command lets it **read blobs** in storage account `stdocs`?
+    answers:
+      - id: a
+        text: "`az webapp identity assign --role \"Storage Blob Data Reader\" --scope stdocs`"
+        why: |-
+          `identity assign` can grant a role while enabling the identity, but `--scope` needs the full resource ID, not just the account name.
+      - id: b
+        text: "`az storage account update -n stdocs -g rg-ai --assign-identity 1111-...`"
+        why: |-
+          This would configure an identity for the storage account itself, not grant the app access to it.
+      - id: c
+        text: "`az ad sp update --id 1111-... --add roles \"Storage Blob Data Reader\"`"
+        why: |-
+          Azure RBAC roles are not stored on the service principal object. They are role assignments at a scope.
+      - id: d
+        text: "`az role assignment create --assignee 1111-... --role \"Storage Blob Data Reader\" --scope $ID`"
+        correct: true
+        why: |-
+          A role assignment binds a principal, a role definition and a scope (`$ID` is the storage account's resource ID). Storage Blob Data Reader allows reading blobs.
+    explanation: |-
+      **Role assignment = principal + role + scope.** Scopes form a hierarchy: management group > subscription > resource group > resource, and assignments are inherited downward. Prefer the narrowest scope and data roles (`... Data Reader/Contributor`) for data access.
+  - id: mi-local-dev
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/developer/python/sdk/authentication/local-development-dev-accounts
+    question: |-
+      Code uses `DefaultAzureCredential`. In Azure it authenticates with a managed identity. **On a developer laptop**, how does it typically authenticate?
+    answers:
+      - id: a
+        text: It fails, because managed identities only exist in Azure
+        why: |-
+          `DefaultAzureCredential` tries several sources. Locally it falls back to developer credentials.
+      - id: b
+        text: With the developer's Azure CLI (or similar tool) sign-in
+        correct: true
+        why: |-
+          The chain includes developer tool credentials such as the Azure CLI. After `az login`, the same code runs locally with the developer's identity.
+      - id: c
+        text: With the app's managed identity tunneled from Azure
+        why: |-
+          Managed identity tokens are only available from inside Azure resources. There is no tunnel.
+      - id: d
+        text: With a hard-coded client secret in the SDK
+        why: |-
+          The SDK has no built-in secret. Hard-coding one would defeat the purpose.
+    explanation: |-
+      `DefaultAzureCredential` lets the same code work everywhere: environment variables, workload identity and managed identity in Azure; developer tools (Azure CLI, Azure Developer CLI, PowerShell, IDEs) locally. Give developers the same data roles in dev environments as the app's identity.
+  - id: mi-user-assigned-share
+    difficulty: easy
+    article: https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/how-manage-user-assigned-managed-identities
+    question: |-
+      Twenty container apps need **the same permissions** on Key Vault and Cosmos DB. You want to grant the roles **once** and reuse them. Which identity type fits?
+    answers:
+      - id: a
+        text: A system-assigned identity on each app
+        why: |-
+          Twenty separate identities would need twenty sets of role assignments.
+      - id: b
+        text: A service principal with a client secret
+        why: |-
+          It could be shared, but it brings back a secret to store and rotate.
+      - id: c
+        text: The ACR admin user shared across apps
+        why: |-
+          The ACR admin user authenticates to a registry only. It has nothing to do with Key Vault or Cosmos DB access.
+      - id: d
+        text: One user-assigned identity attached to all apps
+        correct: true
+        why: |-
+          A user-assigned identity is a standalone resource that can be attached to many apps. Grant roles to it once.
+    explanation: |-
+      User-assigned identities are ideal when several resources share permissions, when roles must exist **before** the resource is created (avoiding chicken-and-egg problems like ACR pulls on first deploy), or when resources are frequently recreated. Trade-off: less isolation between apps sharing the identity.
+  - id: mi-azure-client-id
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/developer/python/sdk/authentication/credential-chains
+    question: |-
+      A container app has **two user-assigned identities**. `DefaultAzureCredential()` fails or picks the wrong one. How do you tell it which identity to use?
+    answers:
+      - id: a
+        text: Set `AZURE_CLIENT_ID` to the client ID of the intended identity
+        correct: true
+        why: |-
+          With multiple user-assigned identities, `DefaultAzureCredential` needs the client ID, via `AZURE_CLIENT_ID` or `managed_identity_client_id=`.
+      - id: b
+        text: Remove one identity, since only one is supported per app
+        why: |-
+          Apps can have several user-assigned identities. You just need to select which one to use.
+      - id: c
+        text: Set `AZURE_TENANT_ID` to the identity's tenant
+        why: |-
+          The tenant does not identify which managed identity to use; both live in the same tenant.
+      - id: d
+        text: Grant both identities the same roles so it does not matter
+        why: |-
+          It hides the ambiguity instead of resolving it, and violates least privilege.
+    explanation: |-
+      Selecting a user-assigned identity:
+
+      ```python
+      cred = DefaultAzureCredential(managed_identity_client_id="<client-id>")
+      # or ManagedIdentityCredential(client_id="<client-id>")
+      ```
+
+      Or set the `AZURE_CLIENT_ID` environment variable. Without it, the system-assigned identity is used if present.
+  - id: mi-propagation-delay
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/role-based-access-control/troubleshooting
+    question: |-
+      You assign **Storage Blob Data Reader** to an app's identity, and the app **still gets 403** for a few minutes before it starts working. What explains this?
+    answers:
+      - id: a
+        text: The app must be redeployed to see new roles
+        why: |-
+          Redeployment is not needed. The delay resolves on its own.
+      - id: b
+        text: Role assignments and cached tokens take time to propagate
+        correct: true
+        why: |-
+          RBAC changes can take several minutes to take effect, and services may cache earlier authorization results or tokens.
+      - id: c
+        text: Storage requires the Owner role before data roles work
+        why: |-
+          Data roles work on their own. Owner is not a prerequisite.
+      - id: d
+        text: The identity must first be added to an Entra group
+        why: |-
+          Direct assignments to the identity work. Groups are optional, and group changes can actually add delay.
+    explanation: |-
+      Azure RBAC is eventually consistent: new assignments typically apply within minutes. Tokens for managed identities are cached for a period, so group membership changes in particular can take longer. In automation, retry with backoff after assigning roles.
+  - id: mi-token-scope
+    difficulty: medium
+    article: https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/how-to-use-vm-token
+    question: |-
+      Calling a REST API directly, you request a managed identity token to access **Azure Storage**. Which resource (audience) do you request the token for?
+    answers:
+      - id: a
+        text: "`https://management.azure.com/`"
+        why: |-
+          This audience is for Azure Resource Manager (control plane). Storage data APIs reject it.
+      - id: b
+        text: "`https://stdocs.blob.core.windows.net/container`"
+        why: |-
+          The audience is not a specific container URL. Storage expects its service-wide audience.
+      - id: c
+        text: "`https://storage.azure.com/`"
+        correct: true
+        why: |-
+          Azure Storage data plane tokens use the audience `https://storage.azure.com/` (scope `https://storage.azure.com/.default` with azure-identity).
+      - id: d
+        text: "`https://graph.microsoft.com/`"
+        why: |-
+          Microsoft Graph is for Entra ID and Microsoft 365 data, not Azure Storage.
+    explanation: |-
+      Each service has its own token audience: Storage `https://storage.azure.com/`, Key Vault `https://vault.azure.net`, ARM `https://management.azure.com/`, Cosmos DB `https://<account>.documents.azure.com`, Azure SQL `https://database.windows.net/`. SDK clients request the right scope automatically.
+  - id: mi-specific-credential
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/developer/python/sdk/authentication/credential-chains
+    question: |-
+      In production, a team wants authentication to be **predictable and fast**, failing immediately if the managed identity is missing instead of trying other credential types. What should they use?
+    answers:
+      - id: a
+        text: "`DefaultAzureCredential()` with no options"
+        why: |-
+          It walks the whole chain, which can add latency and may silently pick up an unexpected credential (for example environment variables).
+      - id: b
+        text: "`AzureCliCredential()`"
+        why: |-
+          The Azure CLI is not installed or signed in on production compute. This is for local development.
+      - id: c
+        text: "`InteractiveBrowserCredential()`"
+        why: |-
+          Interactive sign-in requires a user and a browser. It is unsuitable for services.
+      - id: d
+        text: "`ManagedIdentityCredential()` directly"
+        correct: true
+        why: |-
+          A specific credential removes the chain's guessing: it uses the managed identity or fails clearly. Some teams use a `ChainedTokenCredential` with only the sources they want.
+    explanation: |-
+      Microsoft's guidance: `DefaultAzureCredential` is great for getting started and for code shared between local and cloud, but in production consider a **deterministic** credential (`ManagedIdentityCredential` or `WorkloadIdentityCredential`), or a `ChainedTokenCredential` of exactly the credentials you expect.
+  - id: mi-scope-inheritance
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/role-based-access-control/scope-overview
+    question: |-
+      An identity has **Key Vault Secrets User** assigned at the **resource group** scope. The group contains three vaults. Which vaults can it read secrets from?
+    answers:
+      - id: a
+        text: None, because Key Vault roles must be assigned on a vault
+        why: |-
+          Role assignments are inherited from higher scopes. A resource group assignment is valid.
+      - id: b
+        text: Only the first vault created in the group
+        why: |-
+          There is no "first vault" rule. Inheritance applies to every resource in the scope.
+      - id: c
+        text: All three, plus any vault added to the group later
+        correct: true
+        why: |-
+          Assignments at a scope apply to all child resources, including resources created later. That is convenient but broader than per-vault assignments.
+      - id: d
+        text: All three, but only until the next deployment
+        why: |-
+          Role assignments are persistent. Deployments do not remove them unless they explicitly do so.
+    explanation: |-
+      RBAC scopes: **management group → subscription → resource group → resource** (and some services support sub-resource scopes like a single secret). Permissions are inherited downward. For least privilege, assign at the smallest practical scope.
+  - id: mi-data-actions
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/role-based-access-control/overview
+    question: |-
+      Why can a user with **Owner** on a storage account still get **403** when reading blobs with Entra ID authentication?
+    answers:
+      - id: a
+        text: Owner grants control plane actions, not blob data actions
+        correct: true
+        why: |-
+          Owner includes `*` actions but no `dataActions`. Reading blob data with Entra ID requires a data role such as Storage Blob Data Reader.
+      - id: b
+        text: Owner is limited to resource groups, not storage accounts
+        why: |-
+          Owner applies to any scope, including a storage account.
+      - id: c
+        text: Storage only supports access keys, never Entra ID
+        why: |-
+          Storage supports Entra ID authorization for blobs, queues and tables.
+      - id: d
+        text: Owner needs multi-factor authentication for data access
+        why: |-
+          MFA is a sign-in policy, not the reason for a 403 on data operations.
+    explanation: |-
+      Role definitions have **Actions** (control plane, ARM operations) and **DataActions** (data plane, for example `Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read`). Owner/Contributor do not include DataActions. Control plane roles can, however, list account keys, which is why disabling shared key access matters.
+  - id: mi-identity-not-found
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/role-based-access-control/troubleshooting
+    question: |-
+      In the portal, a role assignment on a Key Vault shows **"Identity not found"** with only an object ID. What is the most likely cause?
+    answers:
+      - id: a
+        text: The Key Vault was moved to another resource group
+        why: |-
+          Moving the vault might remove assignments, but it would not produce an orphaned principal.
+      - id: b
+        text: The role definition was deleted
+        why: |-
+          A missing role definition shows a different error. Here the principal is unknown.
+      - id: c
+        text: The vault uses access policies instead of RBAC
+        why: |-
+          The permission model does not make a principal unknown in the role assignment list.
+      - id: d
+        text: "The identity behind it was deleted"
+        correct: true
+        why: |-
+          When a system-assigned identity's resource is deleted, the identity disappears but its role assignments remain, orphaned. Clean them up.
+    explanation: |-
+      Orphaned role assignments appear after deleting users, service principals or resources with system-assigned identities. Recreating a resource with the same name creates a **new** identity with a new principal ID, so roles must be assigned again. This is one reason to use user-assigned identities for frequently recreated resources.
+  - id: mi-github-federation
+    difficulty: hard
+    article: https://learn.microsoft.com/entra/workload-id/workload-identity-federation
+    question: |-
+      A GitHub Actions workflow deploys to Azure. Security wants **no client secrets stored in GitHub**. What should you configure?
+    answers:
+      - id: a
+        text: A client secret in GitHub encrypted secrets, rotated monthly
+        why: |-
+          It is still a long-lived secret stored in GitHub, which is what the requirement prohibits.
+      - id: b
+        text: A system-assigned managed identity for the GitHub runner
+        why: |-
+          GitHub-hosted runners are not Azure resources, so they cannot have a system-assigned managed identity.
+      - id: c
+        text: A federated credential that trusts GitHub's OIDC tokens
+        correct: true
+        why: |-
+          Workload identity federation lets the workflow exchange its GitHub OIDC token for an Entra token, using a federated credential on an app registration or user-assigned identity.
+      - id: d
+        text: The storage account access key in the workflow file
+        why: |-
+          Committing keys to a workflow file is worse than storing a secret, and it only covers storage.
+    explanation: |-
+      **Workload identity federation**: configure a federated identity credential with issuer `https://token.actions.githubusercontent.com` and a subject such as `repo:org/repo:ref:refs/heads/main`. In the workflow, `azure/login` with `client-id`, `tenant-id`, `subscription-id` and `id-token: write` permission. The same mechanism powers AKS workload identity.
+  - id: mi-chicken-egg
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/container-apps/managed-identity-image-pull
+    question: |-
+      A Bicep template creates a container app that pulls from a private ACR using a **system-assigned** identity. The first deployment **fails to pull** the image. Why, and what is the fix?
+    answers:
+      - id: a
+        text: System-assigned identities cannot pull images; use the admin user
+        why: |-
+          System-assigned identities can pull from ACR. The problem is the order of operations.
+      - id: b
+        text: The AcrPull role must be assigned at subscription scope
+        why: |-
+          Registry scope is correct and preferred. A broader scope would not fix the timing.
+      - id: c
+        text: The image must be public during the first deployment
+        why: |-
+          Making the registry public is a security trade-off and not necessary.
+      - id: d
+        text: "Pre-create a user-assigned identity with AcrPull"
+        correct: true
+        why: |-
+          The system identity only exists once the app is created, but the app needs AcrPull to start. A user-assigned identity can be created and granted the role first.
+    explanation: |-
+      Chicken-and-egg: the resource needs the identity's permissions to be created successfully, but a system-assigned identity does not exist until the resource does. **User-assigned identities** break the cycle: create identity → assign roles → create the resource with that identity.
+  - id: mi-custom-role
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/role-based-access-control/built-in-roles
+    question: |-
+      An identity must **only send messages** to Service Bus and **only read secrets** from one vault, nothing else. A colleague suggests a custom role combining both. What is the better approach?
+    answers:
+      - id: a
+        text: Two built-in role assignments, each at its own resource scope
+        correct: true
+        why: |-
+          Assign Azure Service Bus Data Sender on the queue and Key Vault Secrets User on the vault. Built-in roles at narrow scopes already give least privilege, with no custom role to maintain.
+      - id: b
+        text: A custom role with both data actions, assigned at subscription scope
+        why: |-
+          A wide scope would grant those permissions on every queue and vault in the subscription.
+      - id: c
+        text: "Contributor on both of the target resources"
+        why: |-
+          Contributor is a control plane role, too broad and without the needed data actions.
+      - id: d
+        text: "Owner on the resource group that holds both"
+        why: |-
+          Owner grants full control and role assignment rights, far beyond the requirement.
+    explanation: |-
+      Least privilege = **narrowest role × narrowest scope**. Built-in data roles cover most needs; custom roles are for gaps. Multiple role assignments for one principal are normal and additive.
+  - id: mi-imds
+    difficulty: hard
+    article: https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/how-to-use-vm-token
+    question: |-
+      On an Azure VM, code without any SDK must obtain a managed identity token. Which endpoint does it call?
+    answers:
+      - id: a
+        text: "`https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token` with a client secret"
+        why: |-
+          That is the Entra token endpoint for apps with credentials. Managed identities do not have secrets you can use there.
+      - id: b
+        text: "`http://169.254.169.254/metadata/identity/oauth2/token` with `Metadata: true`"
+        correct: true
+        why: |-
+          The Instance Metadata Service (IMDS) issues managed identity tokens on VMs. The `Metadata: true` header and an `api-version` and `resource` are required.
+      - id: c
+        text: "`https://management.azure.com/metadata/identity/oauth2/token`"
+        why: |-
+          ARM does not issue tokens. It is a consumer of tokens.
+      - id: d
+        text: "`http://localhost:8081/msi/token` with `Secret: true`"
+        why: |-
+          No such local endpoint exists on VMs. App Service and Functions expose their own via `IDENTITY_ENDPOINT`.
+    explanation: |-
+      Token sources for managed identities: **IMDS** at `169.254.169.254` on VMs and scale sets; `IDENTITY_ENDPOINT` + `IDENTITY_HEADER` environment variables on App Service, Functions and Container Apps. `ManagedIdentityCredential` detects the environment and uses the right one.
+  - id: mi-cross-tenant-move
+    difficulty: hard
+    article: https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/managed-identities-faq
+    question: |-
+      A subscription is **transferred to a different Microsoft Entra tenant**. Apps using managed identities start failing. What happened?
+    answers:
+      - id: a
+        text: Tokens are cached for 24 hours and will refresh automatically
+        why: |-
+          Waiting does not help. The identities are not valid in the new tenant.
+      - id: b
+        text: Managed identities only work in the subscription's original region
+        why: |-
+          Region is irrelevant. The problem is the directory change.
+      - id: c
+        text: Role assignments were converted to access policies
+        why: |-
+          No such conversion happens. Role assignments are removed by the transfer.
+      - id: d
+        text: Managed identities do not move between tenants; they must be recreated
+        correct: true
+        why: |-
+          Identities belong to the original tenant. After a transfer you must disable and re-enable system-assigned identities, recreate user-assigned ones, and reassign roles.
+    explanation: |-
+      Managed identities are Entra objects in a specific tenant. Moving a subscription to another directory breaks them, and Azure RBAC role assignments are deleted during the transfer. Plan to recreate identities and role assignments afterwards.

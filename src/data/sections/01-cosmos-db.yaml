@@ -5,6 +5,8 @@ title: Azure Cosmos DB for NoSQL
 summary: Partition keys, consistency levels, vector search
 questions:
   - id: cosmos-partition-key
+    difficulty: easy
+    article: cosmos-db#partition-keys-and-partitions
     question: |-
       You are building an IoT backend on **Azure Cosmos DB for NoSQL**. About 50,000 devices send a combined ~8,000 telemetry readings per second. Almost every query looks like this:
 
@@ -41,6 +43,8 @@ questions:
 
       Remember the limits: a logical partition holds at most **20 GB**, and a physical partition serves up to **10,000 RU/s**. You cannot change the partition key of an existing container; you must migrate the data to a new one (for example with the change feed). If a single key value could exceed 20 GB, consider **hierarchical partition keys** (e.g. `/tenantId` + `/deviceId`).
   - id: cosmos-consistency
+    difficulty: medium
+    article: cosmos-db#consistency-levels
     question: |-
       An AI chat app stores conversation history in Cosmos DB with a single write region and several read regions. Requirement: **after a user sends a message, they must always see it in their own history**, while other users may see changes with a small delay. You want the lowest possible read latency and RU cost.
 
@@ -74,6 +78,8 @@ questions:
 
       On the exam, the phrase "the user sees their own changes" almost always points to **Session**.
   - id: cosmos-vector-search
+    difficulty: hard
+    article: cosmos-db#vector-search
     question: |-
       A Cosmos DB for NoSQL container stores documents with an `embedding` field (1536 dimensions, `float32`). The RAG query returns correct results, but it consumes thousands of RUs and is slow:
 
@@ -117,3 +123,524 @@ questions:
       ```
 
       `flat` is exact but limited to 505 dimensions, so with 1536 dimensions you pick `quantizedFlat` or `diskANN`. Exclude the vector path from the regular index, because indexing every number separately is expensive and useless.
+  - id: cosmos-point-read
+    difficulty: easy
+    article: cosmos-db#indexing-policy-and-query-cost
+    question: |-
+      Your code knows both the `id` and the partition key value of a 1 KB document in a Cosmos DB for NoSQL container. What is the **cheapest** way to fetch it?
+    answers:
+      - id: a
+        text: "`read_item(item=id, partition_key=pk)`"
+        correct: true
+        why: |-
+          A **point read** goes straight to the item by its full identity (id + partition key) and costs about 1 RU per KB. No query engine, no index lookup, nothing cheaper exists.
+      - id: b
+        text: "`SELECT * FROM c WHERE c.id = @id` with the partition key set"
+        why: |-
+          It hits one partition, which is good, but it still runs through the query engine and costs more RUs than a point read. Always slightly worse than `read_item`.
+      - id: c
+        text: "`SELECT * FROM c WHERE c.id = @id` as a cross-partition query"
+        why: |-
+          Without the partition key the query fans out to every physical partition and each one adds to the bill. This is the most expensive of the options.
+      - id: d
+        text: "`query_items_change_feed()` filtered on the `id`"
+        why: |-
+          The change feed is a log of changes for event processing, not a lookup mechanism. Reading it to find one document would be slow, wasteful and odd.
+    explanation: |-
+      Cost hierarchy for reads in Cosmos DB for NoSQL:
+
+      1. **Point read** (`read_item` / `ReadItemAsync`) with id + partition key: ~1 RU per 1 KB.
+      2. **Single-partition query**: filter includes the partition key, so only one partition is touched.
+      3. **Cross-partition query**: fans out to all physical partitions.
+
+      Exam rule of thumb: if you know the id and the partition key, never write a query.
+  - id: cosmos-429
+    difficulty: easy
+    article: cosmos-db#request-units-and-billing-models
+    question: |-
+      An application writing to Cosmos DB occasionally receives **HTTP 429** responses during traffic spikes. What does this status code mean?
+    answers:
+      - id: a
+        text: The item already exists with the same id and partition key
+        why: |-
+          That situation returns **409 Conflict** from `create_item`. A 429 has nothing to do with duplicate ids.
+      - id: b
+        text: The request exceeded the provisioned throughput (RU/s)
+        correct: true
+        why: |-
+          429 Too Many Requests means **rate limiting**: the operations in the current second needed more RUs than were available. The response includes `x-ms-retry-after-ms`, and the SDK retries automatically.
+      - id: c
+        text: The ETag passed with the write no longer matches the item
+        why: |-
+          An optimistic concurrency failure returns **412 Precondition Failed**, not 429.
+      - id: d
+        text: The logical partition has reached its 20 GB storage limit
+        why: |-
+          Hitting the logical partition size limit is a storage error (403 with a specific substatus), not throttling. It cannot be fixed by retrying.
+    explanation: |-
+      Common Cosmos DB status codes worth memorizing:
+
+      | Code | Meaning |
+      |---|---|
+      | 404 | Item not found (`read_item`, `replace_item`) |
+      | 409 | Conflict, the id already exists (`create_item`) |
+      | 412 | Precondition failed, ETag mismatch |
+      | 429 | Request rate too large, throttled |
+
+      For 429s the SDK retries on its own (9 attempts by default). Persistent 429s with low overall RU usage usually indicate a **hot partition** rather than too little throughput.
+  - id: cosmos-serverless
+    difficulty: easy
+    article: cosmos-db#request-units-and-billing-models
+    question: |-
+      A team needs a Cosmos DB account for a **dev/test** environment. Traffic is a few bursts of requests per day, the data is small, and the only goal is to **pay as little as possible**. Which capacity mode should they choose?
+    answers:
+      - id: a
+        text: Provisioned throughput, 400 RU/s on the container
+        why: |-
+          400 RU/s is the minimum, but you pay for it every hour whether you use it or not. For a few bursts a day that is mostly wasted money.
+      - id: b
+        text: Autoscale throughput with a maximum of 1,000 RU/s
+        why: |-
+          Autoscale never scales to zero: you pay at least 10% of the maximum every hour. Better than manual for spiky production, but not the cheapest for idle dev/test.
+      - id: c
+        text: Serverless mode on the account
+        correct: true
+        why: |-
+          Serverless bills only the RUs actually consumed plus storage. With sporadic traffic this is the lowest cost, and the single-region limitation does not matter for dev/test.
+      - id: d
+        text: Provisioned throughput shared at the database level
+        why: |-
+          Shared database throughput still reserves RU/s around the clock. It helps when you have many containers, not when the traffic is mostly zero.
+    explanation: |-
+      Capacity modes:
+
+      - **Provisioned (manual)**: fixed RU/s, billed hourly; for steady traffic.
+      - **Autoscale**: scales between 10% and 100% of Tmax, billed at the highest RU/s reached each hour; for variable production traffic.
+      - **Serverless**: pay per RU consumed; for dev/test and sporadic workloads. Chosen at **account creation**, single region, no throughput SLA.
+
+      "A few requests a day, lowest cost" is a serverless keyword.
+  - id: cosmos-container-level
+    difficulty: easy
+    article: cosmos-db#resource-model-and-apis
+    question: |-
+      At which level of the Cosmos DB resource hierarchy do you set the **partition key**?
+    answers:
+      - id: a
+        text: The account
+        why: |-
+          The account holds regions, the default consistency level, the API and the capacity mode. It has no partition key because it holds many differently shaped containers.
+      - id: b
+        text: The database
+        why: |-
+          A database can optionally hold shared throughput, but each container in it chooses its own partition key.
+      - id: c
+        text: The item
+        why: |-
+          Items carry a partition key **value** (for example `"userId": "u42"`), but the **path** that defines partitioning is configured once for the whole container.
+      - id: d
+        text: The container
+        correct: true
+        why: |-
+          The partition key path (for example `/userId`) is part of the container definition, set at creation time and immutable afterwards.
+    explanation: |-
+      What lives where:
+
+      - **Account**: regions, multi-region writes, default consistency, API, serverless vs provisioned, backup.
+      - **Database**: optional shared throughput.
+      - **Container**: partition key (immutable), dedicated throughput, indexing policy, TTL, unique keys, stored procedures, triggers, UDFs, vector policy.
+      - **Item**: the JSON document with `id` and system properties.
+  - id: cosmos-api-choice
+    difficulty: easy
+    article: cosmos-db#resource-model-and-apis
+    question: |-
+      You are starting a **new** AI application on Cosmos DB and want vector search, the change feed processor and the integrated cache to be available. Which API should the account use?
+    answers:
+      - id: a
+        text: API for MongoDB
+        why: |-
+          The MongoDB API is meant for migrating existing Mongo applications without code changes. New Cosmos features land first, and most completely, in the NoSQL API.
+      - id: b
+        text: API for NoSQL
+        correct: true
+        why: |-
+          NoSQL is the native API and the one with the fullest feature set, including vector search with `VectorDistance()`, the change feed processor and the integrated cache. It is the default for new apps.
+      - id: c
+        text: API for Table
+        why: |-
+          The Table API exists for migrating Azure Table Storage workloads. It offers a simple key-value model, not SQL queries or vector search.
+      - id: d
+        text: API for Apache Gremlin
+        why: |-
+          Gremlin is for graph traversals. Unless the problem is a graph, it is the wrong tool, and it does not offer the NoSQL feature set.
+    explanation: |-
+      One account uses one API, chosen at creation and impossible to change later. Exam rule: "new application" or "the most features" means **NoSQL**; "existing app on X, no code changes" means the API compatible with X (MongoDB, Cassandra, Gremlin, Table).
+  - id: cosmos-composite-index
+    difficulty: medium
+    article: cosmos-db#indexing-policy-and-query-cost
+    question: |-
+      This query fails with an error saying the order-by item requires a corresponding index:
+
+      ```sql
+      SELECT * FROM c
+      WHERE c.tenantId = @t
+      ORDER BY c.lastName ASC, c.firstName ASC
+      ```
+
+      The container uses the default indexing policy. What should you add?
+    answers:
+      - id: a
+        text: A range index on `/lastName/?` and another on `/firstName/?`
+        why: |-
+          Both paths are already range indexed by the default `/*` policy. Two separate single-field indexes still cannot serve an `ORDER BY` over two fields.
+      - id: b
+        text: A spatial index on both `/lastName` and `/firstName`
+        why: |-
+          Spatial indexes are for GeoJSON points, lines and polygons. They have nothing to do with sorting strings.
+      - id: c
+        text: A composite index on `(/lastName ASC, /firstName ASC)`
+        correct: true
+        why: |-
+          `ORDER BY` on multiple properties requires a **composite index** whose paths and directions match the query (or are exactly reversed). This is the only fix.
+      - id: d
+        text: Set the container's indexing mode from `consistent` to `none`
+        why: |-
+          Mode `none` disables indexing entirely. Queries would get worse, not better, and `ORDER BY` would not work at all.
+    explanation: |-
+      Composite indexes are needed for:
+
+      - `ORDER BY` on two or more properties;
+      - queries that filter on one property and sort on another, to reduce RU cost;
+      - some aggregate and range combinations.
+
+      The order of paths and their directions must match the `ORDER BY` clause, or be the exact opposite (`DESC, DESC` can use an `ASC, ASC` index). Updating the indexing policy triggers a background index transformation without downtime.
+  - id: cosmos-exclude-paths
+    difficulty: medium
+    article: cosmos-db#indexing-policy-and-query-cost
+    question: |-
+      A write-heavy telemetry container uses the default indexing policy. Documents have about 60 properties, but queries only ever filter on `/deviceId` and `/timestamp`. Writes are consuming far more RUs than expected. What is the most effective change?
+    answers:
+      - id: a
+        text: Switch the container from provisioned to autoscale throughput
+        why: |-
+          Autoscale changes how throughput is allocated and billed. It does not change how many RUs each write costs, which is the actual problem.
+      - id: b
+        text: Change the default consistency level from Session to Eventual
+        why: |-
+          Weaker consistency lowers the cost of **reads** at Strong/Bounded Staleness. It does not reduce the indexing cost of writes.
+      - id: c
+        text: Add a composite index on `/deviceId` and `/timestamp`
+        why: |-
+          A composite index can speed up filtered and sorted queries, but it is an **additional** index. It adds write cost instead of removing it.
+      - id: d
+        text: Exclude `/*` and include only `/deviceId/?` and `/timestamp/?`
+        correct: true
+        why: |-
+          Every indexed property adds to the RU cost of a write. Indexing only the two paths you filter on removes the overhead of maintaining index entries for the other ~58 properties.
+    explanation: |-
+      By default Cosmos DB indexes every property (`/*`). That is convenient for ad-hoc queries but expensive for writes. For write-heavy workloads the standard optimization is an **opt-in** policy: exclude `/*` and include only the paths you query.
+
+      ```json
+      {
+        "indexingMode": "consistent",
+        "includedPaths": [{ "path": "/deviceId/?" }, { "path": "/timestamp/?" }],
+        "excludedPaths": [{ "path": "/*" }]
+      }
+      ```
+  - id: cosmos-session-token
+    difficulty: medium
+    article: cosmos-db#consistency-levels
+    question: |-
+      An account uses **Session** consistency. A web API runs on several instances behind a load balancer and creates a **new `CosmosClient` for every HTTP request**. Users report that sometimes they do not see a document they saved a moment ago. What is the best fix?
+    answers:
+      - id: a
+        text: Raise the account default consistency to Strong
+        why: |-
+          It would hide the symptom at the cost of doubled read RUs and higher latency, and it is not available at all with multi-region writes. The real bug is in the client usage.
+      - id: b
+        text: Use a single `CosmosClient` per app and pass the session token
+        correct: true
+        why: |-
+          Session guarantees depend on the **session token**. A singleton client tracks it automatically; across instances, return the token to the caller and send it with the next read.
+      - id: c
+        text: Lower the consistency to Consistent Prefix on each client
+        why: |-
+          Consistent Prefix is weaker than Session and drops read-your-writes entirely. It would make the problem worse.
+      - id: d
+        text: Add a second write region so writes complete faster
+        why: |-
+          Write latency is not the issue. The read simply was not tied to the session that made the write, so a replica without that write could serve it.
+    explanation: |-
+      Session consistency gives read-your-writes **within a session**, and the session is represented by a token returned with every write. The SDK tracks it per client instance.
+
+      - Create `CosmosClient` **once** per application (singleton): it also keeps the connection pool and metadata cache.
+      - In a scaled-out web tier, pass the session token back to the client (for example in a header) and set it on the next read request, so any instance can honor it.
+
+      A new client per request breaks both performance and Session guarantees.
+  - id: cosmos-ttl-container
+    difficulty: medium
+    article: cosmos-db#ttl-stored-procedures-triggers-and-udfs
+    question: |-
+      A container has **no `DefaultTimeToLive`** configured (the property is not set). A developer writes an item with `"ttl": 3600`. What happens to the item?
+    answers:
+      - id: a
+        text: It is deleted one hour after its last modification
+        why: |-
+          That would be true if TTL were enabled on the container. With the container property missing, the per-item value has no effect.
+      - id: b
+        text: The write fails because TTL is disabled on the container
+        why: |-
+          Cosmos does not reject the document. `ttl` is simply stored as an ordinary property and ignored by the expiry mechanism.
+      - id: c
+        text: It never expires, because the item's `ttl` value is ignored
+        correct: true
+        why: |-
+          Per-item TTL only works when the container has `DefaultTimeToLive` set, either to a number of seconds or to `-1` (enabled, no default expiry).
+      - id: d
+        text: It expires after the account's default TTL of 30 days
+        why: |-
+          There is no account-level default TTL. Expiry is configured per container and optionally overridden per item.
+    explanation: |-
+      TTL rules to remember:
+
+      | Container `DefaultTimeToLive` | Item `ttl` | Result |
+      |---|---|---|
+      | not set | anything | never expires |
+      | `-1` | none | never expires |
+      | `-1` | `3600` | expires after 1 hour |
+      | `86400` | none | expires after 1 day |
+      | `86400` | `-1` | never expires |
+
+      Set the container to `-1` to enable per-item TTL without a default. Deletion happens in the background using spare RUs.
+  - id: cosmos-lease-pk
+    difficulty: medium
+    article: cosmos-db#change-feed-and-the-lease-container
+    question: |-
+      You are setting up a **change feed processor** that recalculates embeddings whenever a product document changes. Which **partition key** must the lease container use?
+    answers:
+      - id: a
+        text: "`/partitionKey`"
+        why: |-
+          A plausible-sounding name, but the processor writes lease documents keyed by their `id`. A container partitioned on `/partitionKey` is not supported for leases.
+      - id: b
+        text: The same path as the monitored container
+        why: |-
+          The lease container is independent of the monitored one. Its partition key is fixed by the processor's requirements, not copied from your data.
+      - id: c
+        text: "`/leaseToken`"
+        why: |-
+          Lease documents do contain a lease token, but the required partition key path is not `/leaseToken`.
+      - id: d
+        text: "`/id`"
+        correct: true
+        why: |-
+          The lease container must be partitioned on **`/id`**. Azure Functions can create it for you with `CreateLeaseContainerIfNotExists`.
+    explanation: |-
+      The change feed processor has four parts: the **monitored container**, the **lease container** (partition key `/id`), the **compute instances** (hosts) and the **delegate** that handles each batch. Leases store the checkpoint for each partition range, so after a restart processing resumes where it stopped.
+  - id: cosmos-two-processors
+    difficulty: medium
+    article: cosmos-db#change-feed-and-the-lease-container
+    question: |-
+      Two services read the change feed of the same container: one refreshes a Redis cache, the other updates a search index. Both use the same lease container and the processor name `"sync"`. Each service sees **only part** of the changes. How do you fix it?
+    answers:
+      - id: a
+        text: Give each service its own processor name
+        correct: true
+        why: |-
+          The processor name is the lease prefix. Different names mean separate sets of leases, so each processor independently receives the full stream of changes.
+      - id: b
+        text: Start both processors with `WithStartTime(DateTime.MinValue)`
+        why: |-
+          A start time only applies when no leases exist yet. It would not stop the two services from splitting one set of leases between them.
+      - id: c
+        text: Partition the monitored container by `/id` instead
+        why: |-
+          The monitored container's partition key has nothing to do with this. The issue is that both services act as instances of one processor.
+      - id: d
+        text: Switch the change feed to all versions and deletes mode
+        why: |-
+          That mode adds deletes and intermediate versions to the feed. It does not change how leases are distributed between consumers.
+    explanation: |-
+      Instances with the **same processor name and lease container** are treated as one logical processor: they split the leases, so each instance gets a share of the partitions. That is how you scale out.
+
+      To have **independent consumers**, each needs a different processor name (or a separate lease container). Each consumer then keeps its own checkpoints and sees every change.
+  - id: cosmos-entra-rbac
+    difficulty: medium
+    article: cosmos-db#python-sdk-azure-cosmos
+    question: |-
+      An app uses `DefaultAzureCredential` with a managed identity that has the **Contributor** role on the Cosmos DB account. Calls to `read_item` fail with **403 Forbidden**. What is missing?
+    answers:
+      - id: a
+        text: The Owner role on the account resource group
+        why: |-
+          Owner, like Contributor, is an Azure **control plane** role. It manages the account resource but does not grant access to the data inside it.
+      - id: b
+        text: The account's primary key added to the connection string
+        why: |-
+          Keys would work, but the goal was keyless Entra ID authentication. Adding a key bypasses the problem instead of fixing the role assignment.
+      - id: c
+        text: A Cosmos DB data-plane role such as Built-in Data Contributor
+        correct: true
+        why: |-
+          Data access with Entra ID uses Cosmos DB's own data-plane RBAC. Assign **Cosmos DB Built-in Data Reader/Contributor** with `az cosmosdb sql role assignment create`.
+      - id: d
+        text: The Key Vault Secrets User role on the app's key vault
+        why: |-
+          Key Vault roles allow reading secrets from a vault. Nothing in the scenario reads secrets; the identity simply lacks rights on the Cosmos data.
+    explanation: |-
+      Cosmos DB for NoSQL separates:
+
+      - **Control plane** (Azure RBAC: Owner, Contributor, Cosmos DB Account Reader...): create accounts, databases, containers, change settings.
+      - **Data plane** (Cosmos DB RBAC: Built-in Data Reader, Built-in Data Contributor, or custom roles): read and write items. Assigned with `az cosmosdb sql role assignment create`, not `az role assignment create`.
+
+      Also note: with an Entra token you cannot create databases or containers through the data-plane SDK; use ARM/Bicep/CLI for that.
+  - id: cosmos-hot-partition
+    difficulty: hard
+    article: cosmos-db#partition-keys-and-partitions
+    question: |-
+      A container partitioned on `/country` has 30,000 RU/s. Metrics show **total RU usage around 30%**, yet the app receives frequent **429** responses. 80% of the traffic comes from one country. What is the right long-term fix?
+    answers:
+      - id: a
+        text: Double the container's RU/s to 60,000
+        why: |-
+          Throughput is divided across physical partitions. The hot partition gets only its share, so doubling RU/s mostly pays for idle capacity elsewhere.
+      - id: b
+        text: Switch to autoscale with a maximum of 30,000 RU/s
+        why: |-
+          Autoscale adjusts the total. The hot partition would still be capped at its share of the RU/s, and the 429s would remain.
+      - id: c
+        text: Change the partition key to `/userId` in the container settings
+        why: |-
+          The partition key of an existing container is immutable. No setting lets you change it in place.
+      - id: d
+        text: Migrate to a new container keyed on a high-cardinality value
+        correct: true
+        why: |-
+          The skew comes from a low-cardinality key. A new container with `/userId` (or a synthetic key) spreads the load, and the change feed or a copy job migrates the data.
+    explanation: |-
+      RU/s are split evenly between physical partitions. If one partition key value receives most of the traffic, its physical partition runs out of RUs while others sit idle: a **hot partition**. Symptoms: 429s with low overall utilization.
+
+      Because the partition key is immutable, the fix is a new container with a better key and a data migration. Hierarchical partition keys or synthetic keys (`tenantId-userId`) are common choices.
+  - id: cosmos-strong-multiwrite
+    difficulty: hard
+    article: cosmos-db#consistency-levels
+    question: |-
+      A Cosmos DB account is configured with **multi-region writes** across three regions. A new requirement says every read must return the most recent committed write, globally. What should you tell the team?
+    answers:
+      - id: a
+        text: Set the account default to Strong, which meets the requirement
+        why: |-
+          Strong consistency is not available on accounts with multi-region writes. The setting cannot be combined with that topology.
+      - id: b
+        text: Set Strong per request in the SDK for reads that need it
+        why: |-
+          A client or request can only weaken the account default, never strengthen it. And Strong is not available with multi-region writes anyway.
+      - id: c
+        text: Strong needs a single write region, so multi-region writes must go
+        correct: true
+        why: |-
+          Strong consistency and multiple write regions are mutually exclusive. To guarantee linearizable reads you must use a single write region (reads can still be global).
+      - id: d
+        text: Bounded Staleness with K = 0 gives the same guarantee
+        why: |-
+          Bounded Staleness requires a positive staleness window. It bounds the lag but does not give linearizability.
+    explanation: |-
+      Key consistency constraints:
+
+      - **Strong** is not supported with multi-region writes.
+      - The account sets the **default** level; clients and requests can only **weaken** it.
+      - Strong and Bounded Staleness reads cost 2× RU because they read from two replicas.
+
+      When a question combines "multi-region writes" with "Strong", the Strong answer is the distractor.
+  - id: cosmos-change-feed-deletes
+    difficulty: hard
+    article: cosmos-db#change-feed-and-the-lease-container
+    question: |-
+      A change feed processor keeps a search index in sync with a Cosmos DB container. Deleted documents **stay in the search index forever**. You want to fix this **with minimal cost and no extra infrastructure**. What should you do?
+    answers:
+      - id: a
+        text: Soft-delete with an `isDeleted` flag plus a `ttl` on the item
+        correct: true
+        why: |-
+          The processor sees the update with `isDeleted: true` and removes the entry from the index; TTL later deletes the document. Works with the default latest version mode.
+      - id: b
+        text: Set the processor start time to the beginning of the container
+        why: |-
+          Replaying from the beginning only re-reads existing versions of items. Deleted items are not in the latest version feed at all.
+      - id: c
+        text: Enable a pre-trigger that writes a tombstone on every delete
+        why: |-
+          Cosmos triggers do not fire automatically; each request must name them. Every delete path would need to opt in, which is fragile and still custom code.
+      - id: d
+        text: Read the change feed with the pull model instead of the processor
+        why: |-
+          The pull model reads the same feed with the same content. It changes who controls checkpoints, not whether deletes appear.
+    explanation: |-
+      The default **latest version** change feed mode contains inserts and updates only, and only the latest version of each item. Deletes are invisible.
+
+      Options:
+
+      - **Soft delete + TTL**: mark the document as deleted, let consumers react, let TTL clean up. Cheapest and the classic exam answer.
+      - **All versions and deletes** mode: includes deletes and intermediate changes, but requires continuous backup on the account.
+  - id: cosmos-diskann
+    difficulty: hard
+    article: cosmos-db#vector-search
+    question: |-
+      A Cosmos DB for NoSQL container stores **2 million** documents, each with a 1,536-dimension `float32` embedding. Similarity search must be fast and cheap in RUs, and slightly approximate results are acceptable. Which vector index type should you configure?
+    answers:
+      - id: a
+        text: "`flat`"
+        why: |-
+          `flat` is an exact brute-force index and supports at most 505 dimensions, so it cannot even index these 1,536-dimension vectors.
+      - id: b
+        text: "`quantizedFlat`"
+        why: |-
+          It compresses vectors but still scans them all. It is recommended for up to about 50,000 vectors in the search scope, far below 2 million.
+      - id: c
+        text: "`diskANN`"
+        correct: true
+        why: |-
+          DiskANN is an approximate nearest neighbor index with low latency and RU cost at large scale. It supports up to 4,096 dimensions and is the default choice for big RAG corpora.
+      - id: d
+        text: A range index on `/embedding/*`
+        why: |-
+          Range indexes are for equality and range filters. Indexing each of 1,536 numbers separately only adds write cost and does not enable similarity search.
+    explanation: |-
+      Vector index types in Cosmos DB for NoSQL:
+
+      | Type | Max dims | Search | Use |
+      |---|---|---|---|
+      | `flat` | 505 | exact | small sets, narrow filters |
+      | `quantizedFlat` | 4,096 | brute force on compressed vectors | up to ~50k vectors |
+      | `diskANN` | 4,096 | approximate (ANN) | large scale |
+
+      Also exclude the vector path from the regular index (`excludedPaths`), and query with `ORDER BY VectorDistance(...)` and `TOP N`.
+  - id: cosmos-stored-procedure
+    difficulty: hard
+    article: cosmos-db#ttl-stored-procedures-triggers-and-udfs
+    question: |-
+      You need to update an **order document and three line-item documents atomically**: either all four writes succeed or none does. Where must the documents live for a Cosmos DB stored procedure or transactional batch to guarantee this?
+    answers:
+      - id: a
+        text: In the same container, in any logical partitions
+        why: |-
+          Being in one container is not enough. Cosmos DB transactions are scoped to a single logical partition, not to a container.
+      - id: b
+        text: In the same database, in any containers
+        why: |-
+          Cosmos DB has no transactions spanning containers. Shared database throughput does not create a shared transaction scope.
+      - id: c
+        text: In the same logical partition (same partition key value)
+        correct: true
+        why: |-
+          Stored procedures and transactional batch run against one logical partition, identified by the partition key value you pass. All four documents must share it.
+      - id: d
+        text: Anywhere, as long as the account uses Strong consistency
+        why: |-
+          Consistency levels control what readers see across replicas. They do not provide multi-document atomicity across partitions.
+    explanation: |-
+      ACID transactions in Cosmos DB for NoSQL are scoped to a **single logical partition**:
+
+      - **Stored procedures** (JavaScript) take the partition key value as a parameter and run within that partition.
+      - **Transactional batch** in the SDK (`execute_item_batch` in Python, `CreateTransactionalBatch` in .NET) has the same scope.
+
+      Model your data so that documents that must change together share a partition key, for example `/orderId` for an order and its line items.

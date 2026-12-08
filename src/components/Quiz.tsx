@@ -1,32 +1,73 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Question } from '../lib/types'
 import { shuffle } from '../lib/shuffle'
 import { LETTERS } from '../lib/letters'
+import { clearSession, loadSession, saveSession, type QuizSession } from '../lib/progress'
 import { AnswerReview } from './AnswerReview'
+import { ArticleLink } from './ArticleLink'
+import { DifficultyBadge } from './DifficultyBadge'
 import { Markdown } from './Markdown'
 
 interface Props {
   title: string
   questions: Question[]
+  /** When set, the run is saved to localStorage after every step and resumed on return. */
+  storageKey?: string
   onFinish?: (correct: number, total: number) => void
   onRestart?: () => void
   random?: () => number
 }
 
-interface Attempt {
-  questionId: string
-  chosenId: string
-  correct: boolean
+type Attempt = QuizSession['attempts'][number]
+
+function freshSession(questions: Question[], random: () => number): QuizSession {
+  return {
+    questionIds: questions.map((q) => q.id),
+    orders: Object.fromEntries(
+      questions.map((q) => [q.id, shuffle(q.answers.map((a) => a.id), random)]),
+    ),
+    index: 0,
+    attempts: [],
+  }
 }
 
-export function Quiz({ title, questions, onFinish, onRestart, random = Math.random }: Props) {
-  const [orders] = useState(() =>
-    Object.fromEntries(questions.map((q) => [q.id, shuffle(q.answers.map((a) => a.id), random)])),
-  )
-  const [index, setIndex] = useState(0)
+/** A saved run is only reused when it was made for exactly the same questions. */
+function restore(key: string | undefined, questions: Question[]): QuizSession | null {
+  if (!key) return null
+  const saved = loadSession(key)
+  if (!saved) return null
+  const ids = questions.map((q) => q.id)
+  const same =
+    saved.questionIds.length === ids.length && saved.questionIds.every((id, i) => id === ids[i])
+  return same ? saved : null
+}
+
+export function Quiz({
+  title,
+  questions,
+  storageKey,
+  onFinish,
+  onRestart,
+  random = Math.random,
+}: Props) {
+  const [initial] = useState(() => restore(storageKey, questions) ?? freshSession(questions, random))
+  const [resumed] = useState(() => initial.attempts.length > 0 && initial.index < questions.length)
+  const orders = initial.orders
+  const [index, setIndex] = useState(initial.index)
+  const [attempts, setAttempts] = useState<Attempt[]>(initial.attempts)
   const [selected, setSelected] = useState<string | null>(null)
-  const [attempts, setAttempts] = useState<Attempt[]>([])
   const [showReview, setShowReview] = useState(false)
+
+  useEffect(() => {
+    if (storageKey) {
+      saveSession(storageKey, { questionIds: initial.questionIds, orders, index, attempts })
+    }
+  }, [storageKey, initial.questionIds, orders, index, attempts])
+
+  function restart() {
+    if (storageKey) clearSession(storageKey)
+    onRestart?.()
+  }
 
   if (index >= questions.length) {
     return (
@@ -35,7 +76,7 @@ export function Quiz({ title, questions, onFinish, onRestart, random = Math.rand
         questions={questions}
         attempts={attempts}
         orders={orders}
-        onRestart={onRestart}
+        onRestart={onRestart ? restart : undefined}
       />
     )
   }
@@ -66,6 +107,12 @@ export function Quiz({ title, questions, onFinish, onRestart, random = Math.rand
 
   return (
     <article>
+      {resumed && index > 0 && attempts.length === index && (
+        <div className="alert alert-info py-2 small">
+          Picked up where you left off. {attempts.filter((a) => a.correct).length} of{' '}
+          {attempts.length} correct so far.
+        </div>
+      )}
       <div className="d-flex align-items-center gap-3 small text-body-secondary mb-2">
         <span className="text-nowrap">
           Question {index + 1} / {questions.length}
@@ -84,6 +131,21 @@ export function Quiz({ title, questions, onFinish, onRestart, random = Math.rand
             style={{ width: `${(attempts.length / questions.length) * 100}%` }}
           />
         </div>
+      </div>
+
+      <div className="d-flex align-items-center gap-2 mb-2">
+        <DifficultyBadge difficulty={question.difficulty} />
+        {onRestart && (
+          <button
+            type="button"
+            className="btn btn-link btn-sm ms-auto p-0 text-body-secondary"
+            onClick={() => {
+              if (attempts.length === 0 || window.confirm('Reset this quiz and start over?')) restart()
+            }}
+          >
+            Reset quiz
+          </button>
+        )}
       </div>
 
       <Markdown className="fs-6 question">{question.question}</Markdown>
@@ -131,6 +193,8 @@ export function Quiz({ title, questions, onFinish, onRestart, random = Math.rand
             : `Wrong. The correct answer is ${correctLetter}.`}
         </div>
       )}
+
+      {attempt && !showReview && <ArticleLink article={question.article} className="btn-sm mt-3" />}
 
       {attempt && showReview && (
         <AnswerReview question={question} answerOrder={order} chosenId={attempt.chosenId} />
@@ -201,7 +265,7 @@ function Summary({ title, questions, attempts, orders, onRestart }: SummaryProps
             <details key={q.id} className="card summary-item">
               <summary className="card-header d-flex gap-2">
                 <span
-                  className={`badge ${attempt.correct ? 'text-bg-success' : 'text-bg-danger'} align-self-start`}
+                  className={`badge ${attempt?.correct ? 'text-bg-success' : 'text-bg-danger'} align-self-start`}
                 >
                   {attempt.correct ? '✓' : '✗'} {i + 1}
                 </span>

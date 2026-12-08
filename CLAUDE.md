@@ -9,7 +9,8 @@ Mobile-first PWA with exam-style practice questions for **Microsoft Azure AI-200
 - `react-markdown` + `remark-gfm` + `rehype-highlight` for question/answer/explanation text. Registered languages live in `src/components/Markdown.tsx`; KQL grammar is hand-written in `src/lib/kusto.ts`.
 - `vite-plugin-pwa` (autoUpdate service worker, manifest in `vite.config.ts`).
 - Vitest + Testing Library (jsdom).
-- Hash routing (`#/quiz/<id>`, `#/review/<id>`, `#/mix`), no router library. Progress in `localStorage`.
+- Hash routing (`#/quiz/<id>`, `#/review/<id>`, `#/mix`, `#/articles`, `#/article/<id>/<anchor>`), no router library.
+- `localStorage` (`src/lib/progress.ts`): last results, the in-progress run per quiz key `<section>:<difficulty>` (resumed on return, only if the question ids match), and the difficulty filter. "Reset quiz" clears one run, "Reset all progress" clears results and runs.
 
 ## Commands
 
@@ -20,17 +21,23 @@ npm run lint     # oxlint
 npm run build    # tsc -b && vite build
 ```
 
-Base path defaults to `/azure-ai-200-exam-preparation/`; override with `BASE_PATH`. CI (`.github/workflows/deploy.yml`) runs lint + tests + build on every push/PR and deploys `master` to GitHub Pages (repo setting: Pages → Source: GitHub Actions).
+Base path defaults to `/azure/` (live: https://ch3shiredev.github.io/azure/); override with `BASE_PATH`. CI (`.github/workflows/deploy.yml`) runs lint + tests + build on every push/PR and deploys `master` to GitHub Pages (repo setting: Pages → Source: GitHub Actions).
 
 ## Quiz content (`src/data/sections/*.yaml`)
 
 - **Everything in English**: UI, questions, explanations. (The owner chats in Polish; the app is English.)
 - 15 sections = the 15 services from the AI-200 study plan, grouped into 4 domains (`src/lib/domains.ts`, weights from the official study guide). One file per section, `order` 1–15.
-- Each section: exactly **3 questions**; each question: **4 answers, exactly one `correct: true`**, every answer has a `why` (why it is right/wrong), plus a broader `explanation`. All fields are Markdown.
+- Each section: exactly **20 questions** (aim for 6 easy / 8 medium / 6 hard; tests require ≥4 of each), 300 total; each question: **4 answers, exactly one `correct: true`**, every answer has a `why` (why it is right/wrong), plus a broader `explanation`. All fields are Markdown.
+- Every question has `difficulty: easy|medium|hard` and `article`: either `<article-id>#<heading-slug>` (internal, GitHub-style slug; tests check the heading exists) or an `https://` URL, usually Microsoft Learn. Questions are sorted easy → hard at load time.
 - Quote plain YAML scalars that contain `: ` or start with a backtick; prefer `|-` blocks for anything long.
 - Answer order is shuffled at runtime (`src/lib/shuffle.ts`); the YAML order is only used in review mode.
 - **Length-bias rule**: the correct answer must not be noticeably longer than the distractors. `src/data/sections.test.ts` enforces: correct/mean-distractor length ≤ 1.3, correct is strictly longest in ≤ 35% of questions (and strictly shortest in ≤ 35%), and correct ids are spread across a–d. Write distractors that are plausible and of similar length.
 - Facts must be verifiable against Microsoft Learn; avoid asserting defaults you are not sure of.
+
+## Articles (`src/data/articles/`)
+
+- `index.yaml` lists `id`, `title`, `summary`, `sections` (quiz sections the article covers); the body is `<id>.md`. English, Markdown, headings get ids via `rehype-slug`.
+- Link between articles with `#/article/<id>` or `#/article/<id>/<slug>`.
 
 ## Conventions
 

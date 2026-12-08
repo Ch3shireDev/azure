@@ -1,5 +1,6 @@
 import type { Question } from '../lib/types'
 import { LETTERS } from '../lib/letters'
+import { ArticleLink } from './ArticleLink'
 import { Markdown } from './Markdown'
 
 interface Props {
@@ -17,6 +18,7 @@ export function AnswerReview({ question, answerOrder, chosenId }: Props) {
       <div className="card-body">
         <h3 className="h6 card-title">Explanation</h3>
         <Markdown>{question.explanation}</Markdown>
+        <ArticleLink article={question.article} className="btn-sm mt-3" />
       </div>
       <ul className="list-group list-group-flush">
         {answerOrder.map((id, i) => {

@@ -1,0 +1,12 @@
+- id: study-plan
+  title: "AI-200: a 56-day study plan"
+  summary: Exam facts, domain weights, services and keywords, a week-by-week plan and labs on a budget.
+  sections: []
+- id: cosmos-db
+  title: "Cosmos DB for AI-200: survival course"
+  summary: Partition keys, RUs, consistency levels, indexing, change feed, TTL, the Python SDK and vector search.
+  sections: [cosmos-db]
+- id: pgvector
+  title: "PostgreSQL + pgvector for AI-200"
+  summary: The vector extension on Flexible Server, distance operators, HNSW vs IVFFlat, pooling and RAG with metadata filters.
+  sections: [postgresql-pgvector]

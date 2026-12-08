@@ -15,8 +15,18 @@ export interface Answer {
   why: string
 }
 
+export type Difficulty = 'easy' | 'medium' | 'hard'
+
+export const DIFFICULTIES: Difficulty[] = ['easy', 'medium', 'hard']
+
 export interface Question {
   id: string
+  difficulty: Difficulty
+  /**
+   * Where to read more: `<article-id>` or `<article-id>#<heading-slug>` for an in-app
+   * article, or an absolute https URL (Microsoft Learn).
+   */
+  article?: string
   question: string
   answers: Answer[]
   /** Broader topic explanation shown in review mode. */
@@ -30,4 +40,12 @@ export interface Section {
   title: string
   summary: string
   questions: Question[]
+}
+
+export interface ArticleMeta {
+  id: string
+  title: string
+  summary: string
+  /** Section ids this article explains. */
+  sections: string[]
 }

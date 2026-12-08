@@ -5,6 +5,8 @@ title: Azure Key Vault
 summary: RBAC roles, soft delete and purge protection, versions
 questions:
   - id: kv-rbac-role
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/key-vault/general/rbac-guide
     question: |-
       A Container App reads two secrets from a key vault that uses the **Azure RBAC** permission model. It must not be able to create, modify or delete secrets, nor manage the vault itself.
 
@@ -43,6 +45,8 @@ questions:
 
       You can scope a role to a single secret, but Microsoft recommends one vault per application per environment and vault-level assignments.
   - id: kv-purge-protection
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/key-vault/general/soft-delete-overview
     question: |-
       Security requires that a deleted secret can be recovered for **90 days** and that **no one, not even a subscription owner**, can permanently delete it before that period ends.
 
@@ -80,6 +84,8 @@ questions:
 
       Remember: a deleted vault with purge protection keeps its name reserved, so you cannot create a new vault with the same name until retention ends.
   - id: kv-versions
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/key-vault/secrets/about-secrets
     question: |-
       You rotate the `openai-key` secret every 30 days by adding a new version. The application must always use the **current** version without code changes or redeployments.
 
@@ -116,3 +122,447 @@ questions:
       - the ability to disable an old version without deleting it.
 
       App Service and Functions Key Vault references without a version pick up new versions automatically (within 24 hours).
+  - id: kv-object-types
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/key-vault/general/overview
+    question: |-
+      You need to store an **Azure OpenAI API key** so your app can read it at runtime. Which Key Vault object type fits?
+    answers:
+      - id: a
+        text: A secret
+        correct: true
+        why: |-
+          Secrets store arbitrary sensitive strings such as API keys, passwords and connection strings, and return the value to authorized callers.
+      - id: b
+        text: A key
+        why: |-
+          Keys are cryptographic keys (RSA, EC) used for operations inside Key Vault, such as sign or wrap. You cannot store an arbitrary API key as a key.
+      - id: c
+        text: A certificate
+        why: |-
+          Certificates manage X.509 certificates and their lifecycle. An API key is not a certificate.
+      - id: d
+        text: A managed storage account key
+        why: |-
+          That legacy feature manages storage account keys specifically. It does not apply to an OpenAI API key.
+    explanation: |-
+      Key Vault object types:
+
+      - **Secrets**: any sensitive string up to 25 KB; the value is returned to the caller.
+      - **Keys**: RSA/EC keys; private key material never leaves the vault, operations happen inside it.
+      - **Certificates**: X.509 lifecycle (creation, renewal), backed by a key and a secret.
+  - id: kv-python-get
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/key-vault/secrets/quick-create-python
+    question: |-
+      Which Python code reads the secret `OpenAIKey` from the vault `kv-ai` using the app's identity?
+    answers:
+      - id: a
+        text: "`KeyClient(url, cred).get_key(\"OpenAIKey\").key`"
+        why: |-
+          `KeyClient` works with cryptographic keys, not secrets. The secret would not be found as a key.
+      - id: b
+        text: "`SecretClient(url, cred).get_secret(\"OpenAIKey\").value`"
+        correct: true
+        why: |-
+          `SecretClient` from `azure-keyvault-secrets`, with `cred = DefaultAzureCredential()`, returns a `KeyVaultSecret`; `.value` is the secret string.
+      - id: c
+        text: "`requests.get(url + \"/secrets/OpenAIKey\").json()`"
+        why: |-
+          An unauthenticated HTTP call returns 401. The REST API needs a bearer token and an `api-version`.
+      - id: d
+        text: "`os.environ[\"kv-ai/OpenAIKey\"]`"
+        why: |-
+          Environment variables are not connected to Key Vault unless a platform feature (such as an App Service reference) puts the value there.
+    explanation: |-
+      ```python
+      from azure.identity import DefaultAzureCredential
+      from azure.keyvault.secrets import SecretClient
+
+      client = SecretClient("https://kv-ai.vault.azure.net", DefaultAzureCredential())
+      key = client.get_secret("OpenAIKey").value
+      ```
+
+      Packages: `azure-keyvault-secrets`, `azure-keyvault-keys`, `azure-keyvault-certificates`. Reuse the client and cache values to avoid throttling.
+  - id: kv-vault-uri
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/key-vault/general/overview
+    question: |-
+      What is the **vault URI** of a Key Vault named `kv-ai` in the Azure public cloud?
+    answers:
+      - id: a
+        text: "`https://kv-ai.keyvault.azure.com`"
+        why: |-
+          The Key Vault data plane domain is `vault.azure.net`, not `keyvault.azure.com`.
+      - id: b
+        text: "`https://vault.azure.net/kv-ai`"
+        why: |-
+          The vault name is part of the host name, not a path on a shared host.
+      - id: c
+        text: "`https://management.azure.com/vaults/kv-ai`"
+        why: |-
+          `management.azure.com` is the ARM control plane. Secrets are read from the vault's data plane endpoint.
+      - id: d
+        text: "`https://kv-ai.vault.azure.net`"
+        correct: true
+        why: |-
+          Each vault gets its own data plane endpoint `https://<vault-name>.vault.azure.net`. Secret URIs are `<vault URI>/secrets/<name>/<version>`.
+    explanation: |-
+      Key Vault endpoints: `https://<name>.vault.azure.net` for the data plane (secrets, keys, certificates) and ARM (`management.azure.com`) for the control plane (creating vaults, network rules, access policies). Vault names are globally unique, 3 to 24 characters.
+  - id: kv-soft-delete-default
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/key-vault/general/soft-delete-overview
+    question: |-
+      A developer deletes a secret by mistake in a newly created vault. Which statement is true?
+    answers:
+      - id: a
+        text: It is gone; soft delete must be enabled manually first
+        why: |-
+          Soft delete is enabled by default on all new vaults and cannot be disabled anymore.
+      - id: b
+        text: It can be restored from the vault's automatic daily backup
+        why: |-
+          Key Vault does not keep automatic daily backups you can restore from. Soft delete is the recovery mechanism.
+      - id: c
+        text: It can be recovered during the soft-delete retention period
+        correct: true
+        why: |-
+          Soft delete keeps deleted secrets recoverable for the retention period (7 to 90 days, 90 by default). Use `az keyvault secret recover`.
+      - id: d
+        text: It is recoverable only if purge protection is enabled
+        why: |-
+          Recovery works with soft delete alone. Purge protection additionally prevents permanent deletion before the retention period ends.
+    explanation: |-
+      **Soft delete** (always on): deleted vaults and objects are retained and recoverable for 7–90 days. **Purge protection** (optional, irreversible once enabled): nobody, not even an admin, can purge a deleted object or vault before the retention period ends.
+  - id: kv-secrets-user-role
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/key-vault/general/rbac-guide
+    question: |-
+      A vault uses the **Azure RBAC** permission model. An app only needs to **read secret values**. Which built-in role should its identity get?
+    answers:
+      - id: a
+        text: Key Vault Secrets Officer
+        why: |-
+          Secrets Officer can also create, update and delete secrets. More than the app needs.
+      - id: b
+        text: Key Vault Reader
+        why: |-
+          Key Vault Reader can read metadata of the vault and objects, but **not** secret values.
+      - id: c
+        text: Key Vault Contributor
+        why: |-
+          Key Vault Contributor manages vaults (control plane). In the RBAC model it does not grant access to secret values.
+      - id: d
+        text: Key Vault Secrets User
+        correct: true
+        why: |-
+          Secrets User grants read access to secret contents, exactly what an application needs.
+    explanation: |-
+      Key Vault data plane roles (RBAC model): **Administrator**, **Secrets Officer**, **Secrets User**, **Crypto Officer**, **Crypto User**, **Certificates Officer**, **Reader**. Assign them at vault scope or even per secret for fine-grained access.
+  - id: kv-rbac-vs-policies
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/key-vault/general/rbac-guide
+    question: |-
+      Why is the **Azure RBAC** permission model recommended over **vault access policies**?
+    answers:
+      - id: a
+        text: Access policies do not support managed identities
+        why: |-
+          Access policies do support managed identities. The difference lies elsewhere.
+      - id: b
+        text: "RBAC is per-object and limits who can grant access"
+        correct: true
+        why: |-
+          With RBAC, roles can be scoped down to individual secrets, and only roles with role assignment rights can grant access. With access policies, anyone with Contributor on the vault can grant themselves data access.
+      - id: c
+        text: RBAC is required for soft delete to work
+        why: |-
+          Soft delete works with both permission models.
+      - id: d
+        text: Access policies only work for certificates
+        why: |-
+          Access policies cover keys, secrets and certificates. They are just less granular and less safe to manage.
+    explanation: |-
+      Access policies are vault-wide and can be edited by anyone with the Key Vault Contributor role (control plane), which is a privilege escalation path. Azure RBAC unifies management with the rest of Azure, supports PIM, and scopes to individual objects. New vaults default to the RBAC model.
+  - id: kv-version-pinning
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/key-vault/secrets/about-secrets
+    question: |-
+      An app reads a secret by its **full versioned URI** (`.../secrets/DbPassword/3f2a...`). After you set a new value in the vault, the app **keeps getting the old password**. Why?
+    answers:
+      - id: a
+        text: Key Vault caches secrets for 24 hours
+        why: |-
+          Key Vault does not delay new versions. A versionless request returns the latest version immediately.
+      - id: b
+        text: "The versioned URI still points to the old version"
+        correct: true
+        why: |-
+          Every `set` creates a new version with a new ID. A versioned URI always resolves to that exact version. Use the versionless URI to get the latest.
+      - id: c
+        text: The old version must be disabled before the new one is visible
+        why: |-
+          New versions are immediately current. Disabling old versions is optional and does not affect versionless reads.
+      - id: d
+        text: The app needs the Secrets Officer role to see new versions
+        why: |-
+          Reading any version requires only Secrets User. The app reads the old value because it asks for the old version.
+    explanation: |-
+      Secret versions are immutable. `get_secret(name)` returns the current version; `get_secret(name, version)` returns a specific one. Pin versions when you need reproducibility; use versionless references when you want rotation to flow through.
+  - id: kv-recover
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/key-vault/general/soft-delete-overview
+    question: |-
+      You try to create a new secret named `OpenAIKey` and get a **conflict** error saying a secret with that name is in a deleted but recoverable state. What are your options?
+    answers:
+      - id: a
+        text: Wait 24 hours; the name is released automatically
+        why: |-
+          The name stays reserved for the whole soft-delete retention period, which is days, not hours.
+      - id: b
+        text: Create the secret with a `--force` flag
+        why: |-
+          No force option overwrites a soft-deleted secret. You must recover or purge it.
+      - id: c
+        text: Use a different vault, since names are unique per tenant
+        why: |-
+          Secret names are unique per vault, not per tenant. The conflict is about the deleted secret in this vault.
+      - id: d
+        text: "Recover it, or purge it if purge protection allows"
+        correct: true
+        why: |-
+          A soft-deleted secret keeps its name. Recover it (`az keyvault secret recover`) or, if purge protection is off and you have permission, purge it and recreate.
+    explanation: |-
+      Soft-deleted objects block their names until recovered or purged. With **purge protection** enabled, you can only recover, or wait for the retention period to expire. Purging requires the purge permission (for example Key Vault Administrator in RBAC mode).
+  - id: kv-secret-expiry
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/key-vault/general/event-grid-overview
+    question: |-
+      You want Key Vault to emit a **near-expiry event** for a secret so a rotation process can start. What must be true about the secret?
+    answers:
+      - id: a
+        text: It must be in a vault with purge protection
+        why: |-
+          Purge protection is unrelated to expiry events. It only affects permanent deletion.
+      - id: b
+        text: It must have an expiration date set
+        correct: true
+        why: |-
+          `SecretNearExpiry` is computed from the secret's expiration date (`exp`). Without one, the secret never expires and no near-expiry event is raised.
+      - id: c
+        text: It must be stored as a certificate
+        why: |-
+          Secrets have their own near-expiry events. Certificates also do, but a secret does not need to be one.
+      - id: d
+        text: It must be read at least once a day
+        why: |-
+          Access frequency does not trigger events. Events are based on dates and changes.
+    explanation: |-
+      Set an expiration date on secrets (`az keyvault secret set ... --expires 2027-03-01T00:00:00Z`). Key Vault publishes `Microsoft.KeyVault.SecretNearExpiry` 30 days before expiry and `SecretExpired` at expiry, to Event Grid. Treat expiry as the signal to rotate.
+  - id: kv-throttling
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/key-vault/general/service-limits
+    question: |-
+      Under load, an API that calls `get_secret` **on every request** starts getting **HTTP 429** from Key Vault. What is the recommended fix?
+    answers:
+      - id: a
+        text: "Cache the secret and refresh it periodically"
+        correct: true
+        why: |-
+          Key Vault enforces per-vault transaction limits. Reading the secret once and caching it (with a refresh interval) removes the per-request calls.
+      - id: b
+        text: "Create a separate vault per app instance"
+        why: |-
+          It spreads the load but multiplies secrets to manage and rotate. Caching solves the problem without that overhead.
+      - id: c
+        text: "Switch the vault to the Premium pricing SKU"
+        why: |-
+          Premium adds HSM-backed keys. It does not lift the per-vault service limits for secret reads.
+      - id: d
+        text: Grant the app the Key Vault Administrator role
+        why: |-
+          Roles affect authorization, not throttling. 429 means too many requests, not insufficient permissions.
+    explanation: |-
+      Key Vault is not designed as a high-throughput configuration store. Guidance:
+
+      - read secrets at startup or on demand and **cache** them;
+      - use exponential backoff on 429 (the SDK retries automatically);
+      - for configuration at scale, use App Configuration with Key Vault references.
+  - id: kv-firewall-trusted
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/key-vault/general/network-security
+    question: |-
+      The vault's firewall allows only selected networks. App Service **Key Vault references** now fail to resolve, although the app's identity has Secrets User. The app uses **regional VNet integration**. What should you check?
+    answers:
+      - id: a
+        text: That the vault uses access policies instead of RBAC
+        why: |-
+          Both permission models work with Key Vault references. This is a networking issue.
+      - id: b
+        text: That the secret URI includes a version
+        why: |-
+          Versioned and versionless URIs both resolve. The failure comes from the firewall.
+      - id: c
+        text: "That reference traffic is routed through the VNet"
+        correct: true
+        why: |-
+          With a restricted vault, reference resolution must come from an allowed network. Route the traffic through VNet integration (for example `vnetRouteAllEnabled`) and allow the subnet or use a private endpoint.
+      - id: d
+        text: That purge protection is disabled on the vault
+        why: |-
+          Purge protection affects deletion only. It has no effect on network access.
+    explanation: |-
+      When Key Vault network access is restricted, callers must come from allowed networks: selected VNet subnets (service endpoints), private endpoints, allowed IP ranges, or **trusted Microsoft services** where supported. For App Service Key Vault references, configure VNet integration with routing through the VNet and allow that subnet (or use a private endpoint with private DNS).
+  - id: kv-key-rotation-policy
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/key-vault/keys/how-to-configure-key-rotation
+    question: |-
+      A customer-managed **encryption key** in Key Vault must be **rotated automatically every 90 days**, without custom code. What should you use?
+    answers:
+      - id: a
+        text: A rotation policy on the key with a "rotate" lifetime action
+        correct: true
+        why: |-
+          Keys support rotation policies: Key Vault creates a new key version on schedule (for example 90 days after creation), with optional near-expiry notifications.
+      - id: b
+        text: A rotation policy on the key that also rotates dependent secrets
+        why: |-
+          Key rotation policies apply to keys only. They do not rotate secrets or credentials stored elsewhere.
+      - id: c
+        text: An Event Grid subscription to `KeyNearExpiry` and a Function
+        why: |-
+          That is the pattern for secrets, which need custom rotation code. Keys can rotate natively.
+      - id: d
+        text: A timer-triggered Logic App that calls `az keyvault key create`
+        why: |-
+          It works but is custom automation. The requirement is no custom code, and keys have a built-in policy.
+    explanation: |-
+      **Keys** have native **automatic rotation** via a rotation policy (`az keyvault key rotation-policy update`), generating new versions on a schedule. Services that reference the key versionlessly (Storage, SQL TDE...) pick up the new version. **Secrets** have no built-in rotation: use `SecretNearExpiry` events with a Function that regenerates the credential.
+  - id: kv-dual-credential
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/key-vault/secrets/tutorial-rotation
+    question: |-
+      You automate rotation of a **database password** stored in Key Vault. Apps must **never fail** during rotation, even while some instances still use the old value. Which strategy is recommended?
+    answers:
+      - id: a
+        text: Change the password, then update the secret as fast as possible
+        why: |-
+          Between the password change and the cache refresh in every app, some instances use an invalid password and fail.
+      - id: b
+        text: Disable the old secret version before creating the new one
+        why: |-
+          Apps reading versionless would fail until the new version exists, and the database still has only one valid password.
+      - id: c
+        text: Shorten the secret's expiration to 1 hour
+        why: |-
+          Shorter expiry increases rotation frequency and failure windows. It does not provide overlap.
+      - id: d
+        text: Alternate between two valid credentials
+        correct: true
+        why: |-
+          With two credentials (for example two users or two keys), you regenerate the one not in use, store it as the new secret version, and both stay valid during the transition.
+    explanation: |-
+      Rotation patterns from Microsoft's guidance:
+
+      - **single credential**: simple, but risky if apps cache values;
+      - **two sets of credentials** (dual credential): rotate the inactive one, switch the secret, keep the previous valid until all apps refresh. Storage account keys (key1/key2) are the classic example.
+  - id: kv-contributor-escalation
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/key-vault/general/security-features
+    question: |-
+      A vault uses **vault access policies**. A user has only **Key Vault Contributor** on the vault, with no access policy. Which statement is correct?
+    answers:
+      - id: a
+        text: They can never read secrets, because Contributor is control plane only
+        why: |-
+          True for direct reads, but they can edit access policies, which are part of the vault's control plane configuration.
+      - id: b
+        text: They can add an access policy for themselves and then read secrets
+        correct: true
+        why: |-
+          Access policies are a property of the vault resource. Contributor can modify it, so they can grant themselves data permissions: a known escalation path.
+      - id: c
+        text: They can read secrets directly, since Contributor includes data actions
+        why: |-
+          Contributor has no data actions on Key Vault. Reading requires an access policy or an RBAC data role.
+      - id: d
+        text: They can read secrets only if purge protection is off
+        why: |-
+          Purge protection affects deletion only. It has nothing to do with read access.
+    explanation: |-
+      With the **access policy** model, anyone who can write the vault resource (Contributor, Key Vault Contributor) can grant themselves secret access. With the **Azure RBAC** model, granting data access requires role assignment permissions (Owner, User Access Administrator, Key Vault Data Access Administrator). This is a main reason to prefer RBAC.
+  - id: kv-audit-logs
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/key-vault/general/logging
+    question: |-
+      Security wants to know **who read which secret and when**, and to query it with KQL. What should you configure?
+    answers:
+      - id: a
+        text: "Diagnostic settings with `AuditEvent` logs"
+        correct: true
+        why: |-
+          Key Vault data plane operations are captured in the `AuditEvent` category. Sent to a workspace, they are queryable (resource-specific or `AzureDiagnostics` tables).
+      - id: b
+        text: The Azure Activity Log with a 90-day retention
+        why: |-
+          The Activity Log covers control plane operations (creating vaults, changing settings), not reading secrets.
+      - id: c
+        text: Application Insights in every app that reads secrets
+        why: |-
+          It would show calls from instrumented apps only. Any other caller would go unnoticed.
+      - id: d
+        text: Key Vault metrics such as `ServiceApiHit`
+        why: |-
+          Metrics show counts and latency, not which identity read which secret.
+    explanation: |-
+      Key Vault logging: create a **diagnostic setting** with the `AuditEvent` category to Log Analytics, Storage or Event Hubs. Each entry contains the operation (`SecretGet`), caller identity, IP address, result and the object. Combine with alerts on unusual access patterns.
+  - id: kv-backup-restore
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/key-vault/general/backup
+    question: |-
+      You want to copy a secret, **including all its versions**, from a vault in West Europe to a vault in North Europe in the **same subscription**. What does Key Vault offer?
+    answers:
+      - id: a
+        text: "`az keyvault secret backup` and `restore` to the other vault"
+        correct: true
+        why: |-
+          Backup produces an encrypted blob with all versions. It can be restored into another vault in the same subscription and the same Azure geography.
+      - id: b
+        text: Geo-replication of the vault to North Europe
+        why: |-
+          Key Vault replicates data to the paired region internally for resilience, but this is not a user-controlled copy into another vault.
+      - id: c
+        text: Export the secret as plain text with versions and reimport it
+        why: |-
+          You can read each version's value, but rebuilding versions this way is manual and exposes plain text. The backup feature avoids that.
+      - id: d
+        text: Restore the backup into any vault in any tenant
+        why: |-
+          Backups can only be restored within the same subscription and Azure geography, not across tenants.
+    explanation: |-
+      Key Vault backup/restore is per object (`backup` returns an encrypted blob containing all versions). Restrictions: same **Azure geography** and same **subscription**, and the target vault must not already contain the object. For disaster recovery, Microsoft replicates vault contents within the geography automatically.
+  - id: kv-private-endpoint
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/key-vault/general/network-security
+    question: |-
+      You add a **private endpoint** to a vault and disable public network access. Apps in the VNet still resolve `kv-ai.vault.azure.net` to a **public IP** and fail. What is missing?
+    answers:
+      - id: a
+        text: A service endpoint for Microsoft.KeyVault on the subnet
+        why: |-
+          Service endpoints use public IPs on optimized routes. With public access disabled, you need the private endpoint path.
+      - id: b
+        text: "An access policy granted to the private endpoint"
+        why: |-
+          Private endpoints are network constructs. They do not need permissions in the vault.
+      - id: c
+        text: "A linked `privatelink.vaultcore.azure.net` DNS zone"
+        correct: true
+        why: |-
+          The private endpoint's IP is published in the `privatelink.vaultcore.azure.net` zone. Linking it to the VNet makes the vault name resolve to the private IP.
+      - id: d
+        text: "Purge protection enabled on the vault itself"
+        why: |-
+          Purge protection is about deletion safety and has no effect on name resolution.
+    explanation: |-
+      Private endpoints need DNS: the public name `kv-ai.vault.azure.net` is a CNAME to `kv-ai.privatelink.vaultcore.azure.net`, which must resolve to the private IP via a **private DNS zone** linked to the VNet (or custom DNS forwarding).

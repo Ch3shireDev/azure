@@ -5,6 +5,8 @@ title: Azure Container Apps
 summary: KEDA scaling, revisions and traffic splitting, secrets
 questions:
   - id: aca-scale-to-zero
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/container-apps/scale-app
     question: |-
       A container app processes messages from the Service Bus queue `embeddings`. When the queue is empty, the app should run **zero replicas** (no cost); when messages arrive, it should scale out to at most 20 replicas.
 
@@ -44,6 +46,8 @@ questions:
 
       Scaling to zero means a cold start when the first message arrives.
   - id: aca-traffic-split
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/container-apps/traffic-splitting
     question: |-
       You want to release a new version of a model API in Container Apps and send **10% of traffic** to it, with the remaining 90% going to the current version, so you can compare metrics before a full rollout.
 
@@ -77,6 +81,8 @@ questions:
 
       **Labels** (e.g. `blue`, `green`) give a revision a stable URL, independent of its weight, which is handy for testing before you shift traffic.
   - id: aca-secrets
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/container-apps/manage-secrets
     question: |-
       A container app needs an API key stored as the `openai-key` secret in Azure Key Vault. The app reads the key from the `OPENAI_API_KEY` environment variable. The app has a managed identity with the **Key Vault Secrets User** role.
 
@@ -115,3 +121,491 @@ questions:
       ```
 
       Changing a secret does **not** create a new revision. To make running replicas pick up a new value, restart the revision or deploy a new one.
+  - id: aca-environment
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/container-apps/environment
+    question: |-
+      What is an Azure Container Apps **environment**?
+    answers:
+      - id: a
+        text: A single container image with its environment variables
+        why: |-
+          Images and environment variables belong to a container app's template, not to the environment.
+      - id: b
+        text: A secure boundary that groups apps sharing a network and logs
+        correct: true
+        why: |-
+          Apps in the same environment share a virtual network, a Log Analytics destination and can call each other directly. It is the boundary around a group of related apps.
+      - id: c
+        text: A Kubernetes namespace that you manage with kubectl
+        why: |-
+          Container Apps runs on Kubernetes under the hood, but you never access the cluster or its namespaces directly.
+      - id: d
+        text: A deployment slot for staging new versions
+        why: |-
+          Container Apps uses **revisions** for versioning, not slots. The environment hosts apps; it is not a staging area.
+    explanation: |-
+      Hierarchy: **environment** → **container app** → **revisions** → **replicas**. The environment provides networking (optionally your own VNet), logging, Dapr configuration and workload profiles. Put apps that work together in the same environment, and use separate environments for isolation (for example prod vs dev).
+  - id: aca-internal-ingress
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/container-apps/ingress-overview
+    question: |-
+      A vector-search microservice should be reachable **only by other apps in the same Container Apps environment**, never from the internet. How should you configure its ingress?
+    answers:
+      - id: a
+        text: Disable ingress entirely
+        why: |-
+          Without ingress the app accepts no HTTP traffic at all, not even from other apps in the environment.
+      - id: b
+        text: Enable external ingress with IP restrictions
+        why: |-
+          External ingress exposes a public endpoint. IP restrictions reduce risk but do not meet "never from the internet".
+      - id: c
+        text: Enable internal ingress
+        correct: true
+        why: |-
+          Internal ingress accepts traffic only from within the environment (and its VNet). Other apps call it by name, and no public endpoint exists.
+      - id: d
+        text: Enable external ingress on port 80 only
+        why: |-
+          A port choice does not change visibility. External ingress on any port is reachable from the internet.
+    explanation: |-
+      Container Apps ingress options:
+
+      - **disabled**: no HTTP entry point (fine for background workers);
+      - **internal**: reachable only inside the environment;
+      - **external**: public endpoint (and from inside the environment).
+
+      Set `targetPort` to the port the container listens on, and the transport (auto, HTTP/1, HTTP/2, TCP).
+  - id: aca-call-by-name
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/container-apps/connect-apps
+    question: |-
+      The `chat-api` app needs to call the `retriever` app, which has internal ingress, in the **same environment**. Which URL is the simplest correct choice?
+    answers:
+      - id: a
+        text: "`http://retriever`"
+        correct: true
+        why: |-
+          Within an environment, apps can call each other by app name. The platform resolves `retriever` to the app's internal endpoint.
+      - id: b
+        text: "`http://localhost:8080/retriever`"
+        why: |-
+          `localhost` is the replica itself. Other apps run in different replicas, so this calls nothing.
+      - id: c
+        text: The private IP of one retriever replica
+        why: |-
+          Replica IPs change as replicas scale and restart. Hard-coding one also skips load balancing.
+      - id: d
+        text: "`https://retriever.azurewebsites.net`"
+        why: |-
+          `azurewebsites.net` is App Service's domain. A container app never gets a host name there.
+    explanation: |-
+      Container apps in one environment can reach each other by name (`http://<app-name>`) or by their internal FQDN. With **Dapr**, you can also use service invocation with retries and mTLS. Keep internal services on internal ingress.
+  - id: aca-jobs
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/container-apps/jobs
+    question: |-
+      Every night at 01:00 you need to run a container that re-embeds changed documents and then **exits**. Which Container Apps resource fits best?
+    answers:
+      - id: a
+        text: A container app with min replicas set to 1
+        why: |-
+          A container app is meant for long-running services. A task that exits would be restarted continuously, and you pay for idle time.
+      - id: b
+        text: A container app with an HTTP scale rule
+        why: |-
+          HTTP scaling reacts to incoming requests. Nothing sends requests at 01:00, and the workload is not a service.
+      - id: c
+        text: A Container Apps job with a scheduled trigger
+        correct: true
+        why: |-
+          Jobs run containers that start, do work and finish. A **schedule** trigger uses a cron expression such as `0 1 * * *`.
+      - id: d
+        text: A revision with a 0% traffic weight
+        why: |-
+          Revisions version a container app. A revision with no traffic still runs as a service; it does not schedule work.
+    explanation: |-
+      Container Apps **jobs** have three trigger types:
+
+      - **manual**: started on demand (`az containerapp job start`);
+      - **schedule**: cron expression, in UTC;
+      - **event**: driven by KEDA scalers, for example one job execution per batch of Service Bus messages.
+
+      Apps are for continuously running services; jobs are for finite tasks.
+  - id: aca-revision-mode
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/container-apps/revisions
+    question: |-
+      You deploy a new image to a container app that uses the **default** revision mode. What happens to the old revision?
+    answers:
+      - id: a
+        text: Both revisions receive 50% of the traffic
+        why: |-
+          Splitting traffic between revisions requires **multiple** revision mode and explicit weights.
+      - id: b
+        text: The old revision keeps all traffic until you activate the new one
+        why: |-
+          That would be multiple revision mode with traffic pinned to the old revision. Single mode switches automatically.
+      - id: c
+        text: The app becomes unavailable until you choose a revision
+        why: |-
+          Container Apps never leaves the app without an active revision during a normal update.
+      - id: d
+        text: Traffic moves to the new revision and the old one is deactivated
+        correct: true
+        why: |-
+          The default is **single** revision mode: once the new revision is ready, it gets 100% of traffic and the previous revision is deactivated.
+    explanation: |-
+      Revision modes:
+
+      - **single** (default): one active revision at a time, automatic cut-over when the new one is healthy;
+      - **multiple**: several active revisions, with traffic weights and labels, for blue-green and canary deployments.
+
+      A new revision is created when the template changes (image, environment variables, scale rules...).
+  - id: aca-logs
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/container-apps/log-monitoring
+    question: |-
+      A container app crashes on startup. Which command **streams its console output** to your terminal?
+    answers:
+      - id: a
+        text: "`az containerapp logs show -n api -g rg --follow`"
+        correct: true
+        why: |-
+          `az containerapp logs show` streams the console (stdout/stderr) logs of the app's replicas; `--follow` keeps the stream open.
+      - id: b
+        text: "`kubectl logs deployment/api --namespace rg --follow`"
+        why: |-
+          You have no kubectl access to the underlying cluster in Container Apps. This command applies to AKS.
+      - id: c
+        text: "`az webapp log tail --name api --resource-group rg`"
+        why: |-
+          This streams logs from an App Service web app, not from a container app.
+      - id: d
+        text: "`az monitor activity-log list --resource-group rg`"
+        why: |-
+          The activity log records management operations such as updates, not what the container prints.
+    explanation: |-
+      Container Apps logging:
+
+      - **console logs** (stdout/stderr): `az containerapp logs show --follow`, or the `ContainerAppConsoleLogs_CL` table in Log Analytics;
+      - **system logs** (platform events such as image pull failures, probe failures): `--type system`, or `ContainerAppSystemLogs_CL`.
+
+      Failed image pulls and crash loops show up in the system logs.
+  - id: aca-servicebus-scale
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/container-apps/scale-app
+    question: |-
+      A worker container app processes messages from the Service Bus queue `orders`. You want it to **scale out as the queue grows** and scale to zero when it is empty. What should you configure?
+    answers:
+      - id: a
+        text: An HTTP scale rule with 10 concurrent requests
+        why: |-
+          The worker does not receive HTTP requests; it pulls messages. An HTTP rule would never trigger.
+      - id: b
+        text: A CPU scale rule at 70% utilization
+        why: |-
+          CPU rules cannot scale from zero (there is no CPU to measure) and react to the symptom, not the backlog.
+      - id: c
+        text: An `azure-servicebus` rule with `messageCount`
+        correct: true
+        why: |-
+          The KEDA Service Bus scaler watches the queue length and adds replicas per `messageCount` messages. With min replicas 0, it scales to zero when the queue is empty.
+      - id: d
+        text: Min replicas 0, max replicas 30, and no scale rule
+        why: |-
+          Without a rule that reacts to queue length, nothing triggers scale-out. The app would stay at zero or the minimum.
+    explanation: |-
+      Container Apps scaling is powered by **KEDA**:
+
+      ```bash
+      az containerapp update --name worker --resource-group rg \
+        --min-replicas 0 --max-replicas 30 \
+        --scale-rule-name orders --scale-rule-type azure-servicebus \
+        --scale-rule-metadata queueName=orders namespace=sb-ai messageCount=20 \
+        --scale-rule-identity system
+      ```
+
+      Event-driven rules can scale to zero; CPU and memory rules cannot.
+  - id: aca-secret-update
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/container-apps/manage-secrets
+    question: |-
+      You update the value of an existing **secret** in a container app, referenced by an environment variable. The running app **still uses the old value**. Why?
+    answers:
+      - id: a
+        text: Secrets are cached by the environment for 24 hours
+        why: |-
+          There is no 24-hour cache. The new value is stored immediately; the replicas simply have not reloaded it.
+      - id: b
+        text: Secrets are app-scoped, so no new revision is created; restart it
+        correct: true
+        why: |-
+          Changing a secret does not create a new revision. Existing replicas keep the value they started with until you restart the revision or create a new one.
+      - id: c
+        text: Secrets can only be updated by deleting and recreating the app
+        why: |-
+          Secrets can be updated in place with `az containerapp secret set`. Recreation is never needed.
+      - id: d
+        text: The environment variable must use `keyvaultref:` syntax
+        why: |-
+          Key Vault references are an option for storing secrets, but plain secrets update fine. The problem is that the replicas were not restarted.
+    explanation: |-
+      **App-scope** changes (secrets, ingress, registry credentials, Dapr settings, revision mode) do not create a new revision. **Revision-scope** changes (template: image, env vars, scale rules, probes) do.
+
+      After changing a secret value, restart the active revision (`az containerapp revision restart`) or deploy a new revision so replicas pick it up.
+  - id: aca-revision-label
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/container-apps/revisions
+    question: |-
+      In multiple revision mode, testers need a **stable URL that always points to the "next" candidate revision**, even as new candidate revisions replace each other. What should you use?
+    answers:
+      - id: a
+        text: The revision-specific FQDN of the current candidate
+        why: |-
+          Each revision has its own FQDN, so the URL changes with every new candidate. Testers would need a new link each time.
+      - id: b
+        text: A traffic weight of 1% on the candidate revision
+        why: |-
+          Weights send a share of normal users to the revision. Testers cannot choose to hit it reliably.
+      - id: c
+        text: A second container app named `api-next`
+        why: |-
+          A separate app duplicates configuration and loses the shared revision model. Labels exist exactly to avoid this.
+      - id: d
+        text: A revision label such as `next` moved to each new candidate
+        correct: true
+        why: |-
+          A label gives a revision a stable URL (`<app>---next.<env domain>`). Move the label to the newest candidate and the testers' URL stays the same.
+    explanation: |-
+      Revision **labels** give named, stable URLs to specific revisions in multiple revision mode, and can also be used in traffic rules. Typical flow: deploy a new revision with 0% traffic, attach the `next` label for testing, then shift traffic weights and move labels when promoting.
+  - id: aca-readiness-probe
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/container-apps/health-probes
+    question: |-
+      A new revision's replicas receive traffic **before the app has finished loading its model**, and the first users get errors. Which probe should you configure?
+    answers:
+      - id: a
+        text: A liveness probe on `/healthz`
+        why: |-
+          Liveness probes restart containers that hang. They do not keep traffic away from a container that is still starting.
+      - id: b
+        text: A readiness probe on `/ready`
+        correct: true
+        why: |-
+          Readiness probes decide whether a replica receives traffic. Until `/ready` returns success, the replica is kept out of the load balancer.
+      - id: c
+        text: An HTTP scale rule with lower concurrency
+        why: |-
+          Scaling adds replicas, but new replicas would have the same problem of receiving traffic too early.
+      - id: d
+        text: A Log Analytics alert on startup errors
+        why: |-
+          An alert tells you about errors after users see them. It does not prevent them.
+    explanation: |-
+      Container Apps supports Kubernetes-style probes:
+
+      - **startup**: gives slow starters time before other probes run;
+      - **liveness**: restarts a stuck container;
+      - **readiness**: removes the replica from traffic until it is ready.
+
+      Probes support HTTP(S) and TCP. Default probes are added for ingress-enabled apps if you do not define your own.
+  - id: aca-dapr-pubsub
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/container-apps/dapr-overview
+    question: |-
+      You want two container apps to exchange events through a message broker, but the code should **not depend on a specific broker SDK**, so you can swap Service Bus for something else later. What should you use?
+    answers:
+      - id: a
+        text: Dapr pub/sub with a Service Bus component
+        correct: true
+        why: |-
+          Apps publish and subscribe through the Dapr sidecar API. The broker is configured as a component in the environment, so changing it does not change the code.
+      - id: b
+        text: KEDA scale rules on the Service Bus queue
+        why: |-
+          KEDA scales replicas based on queue length. It does not send or receive messages for the app.
+      - id: c
+        text: Internal ingress between the two apps
+        why: |-
+          Ingress enables direct HTTP calls, which is synchronous request/response, not broker-based events.
+      - id: d
+        text: A shared Azure Files volume mounted in both apps
+        why: |-
+          Using files to exchange events is fragile and has no delivery guarantees. It is not a messaging abstraction.
+    explanation: |-
+      **Dapr** in Container Apps runs as a sidecar and offers building blocks: service invocation, **pub/sub**, state management, bindings, secrets. Components (for example `pubsub.azure.servicebus.topics`) are defined at the environment level and scoped to apps. Apps call `http://localhost:3500/v1.0/publish/<pubsub>/<topic>` or use the Dapr SDK.
+  - id: aca-mi-image-pull
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/container-apps/managed-identity-image-pull
+    question: |-
+      A container app must pull images from a private ACR **without storing registry passwords** as secrets. What do you configure?
+    answers:
+      - id: a
+        text: The ACR admin user with its password as an app secret
+        why: |-
+          This stores a password as a secret, which the requirement forbids, and the admin user is not recommended.
+      - id: b
+        text: Anonymous pull on the registry
+        why: |-
+          It removes credentials by making every image public. Not acceptable for a private registry.
+      - id: c
+        text: A Dapr secret store component pointing to ACR
+        why: |-
+          Dapr secret stores read application secrets. Image pulls happen before the app runs and do not use Dapr.
+      - id: d
+        text: A managed identity with AcrPull on the registry
+        correct: true
+        why: |-
+          Assign a managed identity AcrPull on the registry and configure it for the registry (`az containerapp registry set --identity`). No password is stored.
+    explanation: |-
+      Keyless ACR pulls in Container Apps:
+
+      ```bash
+      az containerapp registry set --name api --resource-group rg \
+        --server contosoai.azurecr.io --identity system
+      ```
+
+      A **user-assigned** identity is often preferred, because it can be granted AcrPull before the app is created, avoiding a chicken-and-egg problem on the first deployment.
+  - id: aca-keyvault-secret-ref
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/container-apps/manage-secrets
+    question: |-
+      You want a container app secret to **come from Key Vault** instead of storing the value in the app, using a user-assigned identity with access to the vault. How is the secret defined?
+    answers:
+      - id: a
+        text: "`@Microsoft.KeyVault(SecretUri=<uri>)` as the secret value"
+        why: |-
+          That is App Service's Key Vault reference syntax. Container Apps uses its own format for Key Vault-backed secrets.
+      - id: b
+        text: "`keyvaultref:<secret uri>,identityref:<identity resource id>`"
+        correct: true
+        why: |-
+          Container Apps secrets can reference Key Vault with `keyvaultref:` plus the identity to use (`identityref:`, or `system`). Env vars then use `secretref:` to this secret.
+      - id: c
+        text: "`secretref:https://kv-ai.vault.azure.net/secrets/OpenAIKey`"
+        why: |-
+          `secretref:` references an app secret by name from an environment variable. It does not point to a Key Vault URI.
+      - id: d
+        text: A Dapr secret store component named `OpenAIKey`
+        why: |-
+          Dapr secret stores let app code read secrets via Dapr. They do not define platform secrets used by environment variables.
+    explanation: |-
+      Key Vault-backed secrets in Container Apps:
+
+      ```bash
+      az containerapp secret set --name api --resource-group rg \
+        --secrets "openai-key=keyvaultref:https://kv-ai.vault.azure.net/secrets/OpenAIKey,identityref:<identity id>"
+      az containerapp update --name api --resource-group rg \
+        --set-env-vars "OPENAI_KEY=secretref:openai-key"
+      ```
+
+      The identity needs **Key Vault Secrets User**. A versionless URI lets rotations flow in (after restart or periodic refresh).
+  - id: aca-app-vs-revision-scope
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/container-apps/revisions
+    question: |-
+      Which of these changes to a container app **creates a new revision**?
+    answers:
+      - id: a
+        text: Changing the ingress from external to internal
+        why: |-
+          Ingress is an **app-scope** setting. It applies to all revisions without creating a new one.
+      - id: b
+        text: Updating the value of a secret
+        why: |-
+          Secrets are app-scope. The change applies on restart, but no new revision is created.
+      - id: c
+        text: Adding an environment variable to the container
+        correct: true
+        why: |-
+          Environment variables are part of the **template**, which is revision-scope. Changing them creates a new revision.
+      - id: d
+        text: Changing traffic weights between revisions
+        why: |-
+          Traffic splitting is app-scope configuration. It moves traffic between existing revisions without creating a new one.
+    explanation: |-
+      **Revision-scope** (properties under `properties.template`): container image, commands, environment variables, resources, probes, scale rules, volumes. Changing them creates a new revision.
+
+      **App-scope** (`properties.configuration`): secrets, ingress, traffic weights, registries, Dapr, revision mode. Changing them does not create a revision.
+  - id: aca-event-job
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/container-apps/jobs
+    question: |-
+      Each message on a Service Bus queue represents a **long-running document ingestion** (up to 30 minutes, CPU-heavy). Executions must be isolated, and nothing should run when the queue is empty. What fits best?
+    answers:
+      - id: a
+        text: A container app with an HTTP scale rule
+        why: |-
+          Nothing sends HTTP requests here, and a long-running service is not the right model for isolated finite executions.
+      - id: b
+        text: An event-driven job with a Service Bus rule
+        correct: true
+        why: |-
+          Event-driven jobs start executions based on KEDA scalers. Each execution processes work and exits, and with an empty queue no executions run.
+      - id: c
+        text: A scheduled job that runs every minute
+        why: |-
+          It would start every minute even with an empty queue and could overlap long executions. Event-driven triggering fits better.
+      - id: d
+        text: A container app with min replicas 1 polling the queue
+        why: |-
+          Always-on replicas cost money when idle and share resources between ingestions instead of isolating them.
+    explanation: |-
+      **Event-driven jobs** combine KEDA scaling with job semantics: the scaler watches an event source (Service Bus, Storage queue, Kafka...) and starts job executions, each with its own replicas that run to completion. Configure `replicaTimeout`, `replicaRetryLimit` and `parallelism` for long tasks.
+  - id: aca-scaler-identity
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/container-apps/scale-app
+    question: |-
+      A KEDA `azure-servicebus` scale rule currently authenticates with a **connection string secret**. You must remove the secret. What do you configure?
+    answers:
+      - id: a
+        text: Nothing, scale rules always use the app's managed identity
+        why: |-
+          Scale rules need explicit authentication. They do not inherit an identity automatically.
+      - id: b
+        text: An HTTP scale rule instead of the Service Bus rule
+        why: |-
+          That changes what triggers scaling. The worker would no longer scale on queue length.
+      - id: c
+        text: A Dapr binding to Service Bus for the scaler
+        why: |-
+          KEDA scalers do not use Dapr bindings for authentication.
+      - id: d
+        text: A managed identity on the scale rule with a Service Bus data role
+        correct: true
+        why: |-
+          Container Apps scale rules can authenticate with a managed identity (`--scale-rule-identity`). The identity needs a role that can read queue metrics, such as Azure Service Bus Data Owner.
+    explanation: |-
+      Scale rule authentication options in Container Apps:
+
+      - a secret holding a connection string (`--scale-rule-auth`);
+      - a **managed identity** (`--scale-rule-identity system` or a user-assigned identity resource ID), for supported scalers including Service Bus.
+
+      The app's own code typically uses the same identity with `DefaultAzureCredential` to receive messages.
+  - id: aca-cold-start
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/container-apps/scale-app
+    question: |-
+      An API container app scales to zero at night. The first morning requests take **20 seconds** while a replica starts and loads its model. Users must get fast responses at all times, and cost must stay as low as possible. What should you change?
+    answers:
+      - id: a
+        text: Set min replicas to 1
+        correct: true
+        why: |-
+          One replica stays warm, so there is never a cold start. Idle replicas in the Consumption profile are billed at a lower rate, keeping the cost moderate.
+      - id: b
+        text: Lower the HTTP rule's concurrent requests to 1
+        why: |-
+          That makes the app scale out more aggressively under load, but from zero replicas the first request still waits for a cold start.
+      - id: c
+        text: Set max replicas to 30
+        why: |-
+          The maximum only limits scale-out. It does nothing for the first request after scaling to zero.
+      - id: d
+        text: Switch to a dedicated workload profile with min replicas 0
+        why: |-
+          Dedicated hardware does not avoid cold starts if replicas still scale to zero, and it adds the cost of the profile.
+    explanation: |-
+      Scale to zero saves money but introduces cold starts. For latency-sensitive APIs set **`minReplicas` ≥ 1**. Consumption-plan replicas that are idle are billed at a reduced rate. Also reduce startup time: smaller images, lazy loading, and a readiness probe so traffic only reaches warm replicas.

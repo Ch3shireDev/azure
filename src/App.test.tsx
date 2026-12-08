@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import App from './App'
 
 function go(hash: string) {
@@ -22,10 +23,10 @@ describe('<App>', () => {
     render(<App />)
     go('#/quiz/aks')
     expect(screen.getByRole('heading', { name: 'Azure Kubernetes Service' })).toBeInTheDocument()
-    expect(screen.getByText('Question 1 / 3')).toBeInTheDocument()
+    expect(screen.getByText('Question 1 / 20')).toBeInTheDocument()
 
     go('#/review/aks')
-    expect(screen.getAllByRole('region', { name: 'Explanation' })).toHaveLength(3)
+    expect(screen.getAllByRole('region', { name: 'Explanation' })).toHaveLength(20)
   })
 
   it('renders code blocks with syntax highlighting', () => {
@@ -38,5 +39,38 @@ describe('<App>', () => {
     render(<App />)
     go('#/quiz/nope')
     expect(screen.getByText(/No such section/)).toBeInTheDocument()
+  })
+
+  it('filters questions by difficulty and remembers the choice', async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<App />)
+    const picker = screen.getByRole('group', { name: 'Difficulty' })
+    await user.click(within(picker).getByRole('button', { name: 'hard' }))
+    expect(within(picker).getByRole('button', { name: 'hard' })).toHaveAttribute('aria-pressed', 'true')
+    go('#/quiz/aks')
+    expect(screen.getByText(/questions · difficulty: hard/)).toBeInTheDocument()
+    expect(screen.getByText(/^Question 1 \/ 6$/)).toBeInTheDocument()
+    unmount()
+
+    render(<App />)
+    expect(screen.getByText(/difficulty: hard/)).toBeInTheDocument()
+  })
+
+  it('lists articles and opens one', () => {
+    render(<App />)
+    go('#/articles')
+    expect(screen.getByRole('link', { name: /Cosmos DB for AI-200/ })).toBeInTheDocument()
+    go('#/article/cosmos-db/consistency-levels')
+    expect(screen.getByRole('heading', { name: 'Consistency levels' })).toHaveAttribute(
+      'id',
+      'consistency-levels',
+    )
+    expect(screen.getByRole('link', { name: 'Quiz: Azure Cosmos DB for NoSQL' })).toBeInTheDocument()
+  })
+
+  it('handles unknown articles', () => {
+    render(<App />)
+    go('#/article/nope')
+    expect(screen.getByText(/No such article/)).toBeInTheDocument()
   })
 })

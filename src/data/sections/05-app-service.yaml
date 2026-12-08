@@ -5,6 +5,8 @@ title: Azure App Service
 summary: Custom containers, Key Vault references, deployment slots
 questions:
   - id: appservice-websites-port
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/app-service/configure-custom-container
     question: |-
       You deploy a custom Linux container to Azure App Service. The FastAPI app inside listens on port **5000**. The container starts, but App Service reports that it did not respond to HTTP pings and keeps restarting it.
 
@@ -40,6 +42,8 @@ questions:
         --settings WEBSITES_PORT=5000
       ```
   - id: appservice-keyvault-reference
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/app-service/app-service-key-vault-references
     question: |-
       A web app on App Service needs a database password stored as the `DbPassword` secret in the `kv-ai` key vault. The code must read it like any other environment variable, and the secret must not appear in the app configuration.
 
@@ -81,6 +85,8 @@ questions:
 
       Without a version in the URI, App Service picks up a rotated secret automatically (refresh within 24 hours, or immediately after a config change).
   - id: appservice-slot-setting
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/app-service/deploy-staging-slots
     question: |-
       You use a `staging` deployment slot for a web app. The `staging` slot must connect to a test database and production to the production database. After a **swap**, production ended up connected to the test database.
 
@@ -110,3 +116,476 @@ questions:
       - **Stays**: settings marked as *deployment slot setting*, custom domains, TLS bindings, scale settings, WebJobs schedulers.
 
       Swap sequence: App Service applies the target slot's sticky settings to the source slot, warms up the instances (`applicationInitialization` or a ping to `/`), then switches routing. That gives you a swap without downtime. Slots require the **Standard** tier or higher.
+  - id: appservice-env-vars
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/app-service/configure-common
+    question: |-
+      A containerized Python API on App Service reads `OPENAI_ENDPOINT` with `os.environ["OPENAI_ENDPOINT"]`. Where do you set this value so it reaches the container **without rebuilding the image**?
+    answers:
+      - id: a
+        text: In a `.env` file committed next to the Dockerfile
+        why: |-
+          A file baked into the image requires a rebuild to change, and committing configuration to source control is a bad habit.
+      - id: b
+        text: As an app setting on the web app
+        correct: true
+        why: |-
+          App settings are injected into the container as **environment variables**. Changing one restarts the app with the new value, no rebuild needed.
+      - id: c
+        text: In `web.config` under `appSettings`
+        why: |-
+          `web.config` is read by IIS/ASP.NET on Windows. A Linux container never looks at it.
+      - id: d
+        text: As a tag on the App Service plan
+        why: |-
+          Resource tags are metadata for billing and organization. They are never passed to the application.
+    explanation: |-
+      In App Service, **app settings** become environment variables for the app (including custom containers). They are encrypted at rest, and changing them restarts the app. For secrets, use a Key Vault reference as the app setting value instead of the secret itself.
+  - id: appservice-slots-tier
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/app-service/deploy-staging-slots
+    question: |-
+      You want a **staging slot** to test a new container image before swapping it into production. The web app runs on a **Basic** App Service plan. What do you need to do?
+    answers:
+      - id: a
+        text: Nothing, every tier includes one staging slot
+        why: |-
+          The Free, Shared and Basic tiers do not support deployment slots at all.
+      - id: b
+        text: Enable slots in the web app's General settings
+        why: |-
+          There is no toggle for slots. Availability depends on the plan's pricing tier.
+      - id: c
+        text: Create a second web app and call it staging
+        why: |-
+          It works as a workaround, but you lose swap, sticky settings and warm-up, which are the reason to use slots.
+      - id: d
+        text: Scale the plan up to Standard or higher
+        correct: true
+        why: |-
+          Deployment slots are available from the **Standard** tier up (Premium and Isolated allow more slots).
+    explanation: |-
+      Deployment slots are live apps with their own host names. You deploy to a staging slot, warm it up and validate, then **swap** with production with no downtime. They require the Standard, Premium or Isolated tier. Slot-specific (sticky) settings stay with the slot during a swap.
+  - id: appservice-container-logs
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/app-service/troubleshoot-diagnostic-logs
+    question: |-
+      A custom Linux container on App Service fails to start, and you want to see what the container writes to **stdout/stderr**. What do you enable first?
+    answers:
+      - id: a
+        text: Application Insights availability tests
+        why: |-
+          Availability tests ping the app from outside. They tell you it is down, not why the container crashed.
+      - id: b
+        text: Container logging to the file system
+        correct: true
+        why: |-
+          With container logging enabled, App Service captures stdout/stderr from the container. You can then view it with log stream or download the logs.
+      - id: c
+        text: The Kudu process explorer
+        why: |-
+          Process explorer shows processes that are running. A container that fails at startup has no process left to inspect.
+      - id: d
+        text: Azure Activity Log alerts
+        why: |-
+          The Activity Log records control plane operations (restarts, configuration changes), not the output of your container.
+    explanation: |-
+      For custom containers:
+
+      ```bash
+      az webapp log config --name myapp --resource-group rg --docker-container-logging filesystem
+      az webapp log tail --name myapp --resource-group rg
+      ```
+
+      For long-term analysis, send **AppServiceConsoleLogs** to a Log Analytics workspace with diagnostic settings.
+  - id: appservice-acr-mi
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/app-service/configure-custom-container
+    question: |-
+      Your web app pulls its image from a private ACR. You want to remove the stored registry **user name and password** from the app configuration. What should you configure?
+    answers:
+      - id: a
+        text: Enable anonymous pull on the registry
+        why: |-
+          It removes credentials by making the registry public, which exposes every image. Not an acceptable trade-off for a private registry.
+      - id: b
+        text: Store the admin password in a Key Vault reference
+        why: |-
+          It hides the password better, but a shared registry password still exists. The requirement is to remove credentials altogether.
+      - id: c
+        text: Use a managed identity with AcrPull for image pulls
+        correct: true
+        why: |-
+          Give the app a managed identity, grant it **AcrPull** on the registry and set the app to pull with managed identity credentials. No secrets are stored.
+      - id: d
+        text: Copy the image to the App Service plan's local storage
+        why: |-
+          App Service does not offer a way to preload images into plan storage. The image must be pulled from a registry.
+    explanation: |-
+      Keyless ACR pulls from App Service:
+
+      1. Enable a system- or user-assigned managed identity on the web app.
+      2. Grant it **AcrPull** on the registry.
+      3. Set `acrUseManagedIdentityCreds` to `true` (and `acrUserManagedIdentityID` for a user-assigned identity).
+  - id: appservice-plan-shared
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/app-service/overview-hosting-plans
+    question: |-
+      Three web apps run in the **same App Service plan**. One of them suddenly uses 90% CPU. What happens to the other two apps?
+    answers:
+      - id: a
+        text: They share the plan's instances, so they are affected too
+        correct: true
+        why: |-
+          An App Service plan is a set of VM instances. All apps in the plan run on the same instances and compete for the same CPU and memory.
+      - id: b
+        text: Nothing, each app gets dedicated CPU inside the plan
+        why: |-
+          Apps in a plan are not isolated by CPU quotas. Heavy apps slow down their neighbors.
+      - id: c
+        text: The busy app is moved to a new plan automatically
+        why: |-
+          App Service never moves apps between plans on its own. You must move it yourself.
+      - id: d
+        text: The plan scales up to a larger tier automatically
+        why: |-
+          Scaling **up** (changing tier) is always a manual or scripted action. Autoscale only scales **out** the number of instances, and only if configured.
+    explanation: |-
+      The App Service plan defines region, OS, tier and the number of instances. Every app in the plan runs on **all** of its instances and shares their resources. Isolate noisy or critical apps into separate plans. Scale **up** = bigger tier; scale **out** = more instances (manual or autoscale).
+  - id: appservice-cd-webhook
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/app-service/deploy-ci-cd-custom-container
+    question: |-
+      You want the web app to **redeploy automatically** whenever a new image is pushed to `contosoai.azurecr.io/rag-api:prod`. What should you configure?
+    answers:
+      - id: a
+        text: An Event Grid subscription on the web app for image pushes
+        why: |-
+          The web app is not an event source for registry pushes. You would also still need something to restart the app.
+      - id: b
+        text: An ACR Task with a base image trigger
+        why: |-
+          Base image triggers rebuild images when their base changes. They do not tell App Service to pull a new image.
+      - id: c
+        text: Autoscale rules based on the registry's storage metric
+        why: |-
+          Autoscale changes instance count based on metrics. It does not redeploy containers.
+      - id: d
+        text: Continuous deployment on the app, which adds an ACR webhook
+        correct: true
+        why: |-
+          Enabling continuous deployment creates a webhook in ACR. Each push of the configured tag calls the app's endpoint, and App Service pulls and restarts with the new image.
+    explanation: |-
+      Container continuous deployment in App Service: turn it on in the Deployment Center (or `az webapp deployment container config --enable-cd true`). App Service exposes a webhook URL; ACR calls it on push. Use it with a stable tag like `prod`, ideally deploying to a staging slot first.
+  - id: appservice-kv-rotation
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/app-service/app-service-key-vault-references
+    question: |-
+      An app setting uses `@Microsoft.KeyVault(SecretUri=https://kv-ai.vault.azure.net/secrets/OpenAIKey/)` **without a version**. You rotate the secret in Key Vault. When does the app see the new value?
+    answers:
+      - id: a
+        text: Never; references are resolved once, at creation
+        why: |-
+          Versionless references are re-resolved periodically. The point of omitting the version is to pick up rotations.
+      - id: b
+        text: Immediately, on the next request
+        why: |-
+          App settings are environment variables loaded at startup. They do not change in the middle of a running process.
+      - id: c
+        text: Within 24 hours, or right away after a restart
+        correct: true
+        why: |-
+          App Service re-fetches versionless references periodically (within 24 hours). Any configuration change or restart forces a refresh immediately.
+      - id: d
+        text: Only after you redeploy the container image
+        why: |-
+          The image is unrelated to app settings. A simple restart or configuration change is enough.
+    explanation: |-
+      Key Vault reference formats:
+
+      - `@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/<name>/<version>)` - pinned version, never changes;
+      - `@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/<name>/)` or `(VaultName=...;SecretName=...)` - latest version, refreshed within 24 hours.
+
+      The app's managed identity needs **Key Vault Secrets User** (RBAC) or a get-secret access policy.
+  - id: appservice-scale-out
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/app-service/manage-scale-up
+    question: |-
+      During business hours the API's request queue grows and CPU on its single instance stays at 85%. Each request is light, but there are many. Which change helps the most?
+    answers:
+      - id: a
+        text: Scale up to a tier with more memory
+        why: |-
+          More memory does not help a CPU-bound instance, and one instance remains a single point of failure.
+      - id: b
+        text: Enable Always On on the web app
+        why: |-
+          Always On keeps the app loaded when idle to avoid cold starts. It does not add capacity under load.
+      - id: c
+        text: Turn on ARR affinity for the app
+        why: |-
+          ARR affinity pins a client to one instance. With a single instance it changes nothing, and with several it can unbalance load.
+      - id: d
+        text: Scale out with an autoscale rule on CPU
+        correct: true
+        why: |-
+          Many small requests are best handled by more instances. An autoscale rule (for example CPU above 70% adds an instance) adds capacity during peaks and removes it after.
+    explanation: |-
+      **Scale up**: move to a bigger tier (more CPU/memory per instance, more features). **Scale out**: more instances, manual or with autoscale rules on metrics or schedules.
+
+      Stateless web APIs with many requests benefit most from scaling out. Keep at least two instances in production for availability.
+  - id: appservice-health-check
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/app-service/monitor-instances-health-check
+    question: |-
+      An app runs on 4 instances. Sometimes one instance gets stuck and returns 500s while the others are fine. You want App Service to **stop routing traffic to an unhealthy instance automatically**. What should you configure?
+    answers:
+      - id: a
+        text: Health check with a path such as `/healthz`
+        correct: true
+        why: |-
+          App Service pings the path on each instance. Instances that keep failing are removed from the load balancer rotation and replaced if they stay unhealthy.
+      - id: b
+        text: An Application Insights availability test
+        why: |-
+          Availability tests hit the public URL and alert you. They do not take individual instances out of rotation.
+      - id: c
+        text: A liveness probe in the Dockerfile `HEALTHCHECK`
+        why: |-
+          App Service does not use Docker `HEALTHCHECK` to route traffic. Health checks are configured on the web app.
+      - id: d
+        text: Auto-heal based on memory usage
+        why: |-
+          Auto-heal can recycle the process on conditions, but it does not remove a failing instance from the load balancer.
+    explanation: |-
+      **Health check** (Monitoring > Health check): set a path that returns 200 when the instance is healthy. App Service pings it on every instance; after repeated failures the instance is taken out of rotation, and an instance that stays unhealthy is replaced. Use it with at least 2 instances. The health endpoint should check critical dependencies but stay fast.
+  - id: appservice-vnet-integration
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/app-service/overview-vnet-integration
+    question: |-
+      Your web app must call an Azure Database for PostgreSQL server that has **only a private endpoint** in a VNet. Which App Service feature lets the app reach it?
+    answers:
+      - id: a
+        text: A private endpoint on the web app
+        why: |-
+          A private endpoint on the web app controls **inbound** traffic to the app. It does not route the app's outbound calls into the VNet.
+      - id: b
+        text: Access restrictions on the web app
+        why: |-
+          Access restrictions filter who can reach the app. They do not affect where the app can connect to.
+      - id: c
+        text: Regional VNet integration
+        correct: true
+        why: |-
+          VNet integration routes the app's **outbound** traffic into a delegated subnet, so it can reach private endpoints and other private resources in the VNet.
+      - id: d
+        text: Hybrid Connections to the database's port
+        why: |-
+          Hybrid Connections reach endpoints through a relay agent, typically on-premises. For a private endpoint in an Azure VNet, VNet integration is the standard answer.
+    explanation: |-
+      Networking direction in App Service:
+
+      - **Inbound** to the app: private endpoint, access restrictions, App Gateway/Front Door.
+      - **Outbound** from the app: **VNet integration** (subnet delegated to `Microsoft.Web/serverFarms`), NAT gateway, Hybrid Connections.
+
+      With VNet integration, also configure DNS so private endpoint names resolve to private IPs.
+  - id: appservice-easy-auth
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/app-service/configure-authentication-provider-aad
+    question: |-
+      An internal web app must allow **only signed-in users from your Microsoft Entra tenant**, and you want to add this **without changing the app code**. What should you use?
+    answers:
+      - id: a
+        text: Access restrictions with the tenant's IP ranges
+        why: |-
+          IP rules filter by network, not by identity. Users outside the office (or attackers inside it) would not be handled correctly.
+      - id: b
+        text: App Service authentication with the Microsoft provider
+        correct: true
+        why: |-
+          Built-in authentication ("Easy Auth") runs in front of the app, redirects users to Entra ID and rejects unauthenticated requests, with no code change.
+      - id: c
+        text: A Key Vault reference holding a shared password
+        why: |-
+          A shared password is not user authentication, and the app would still need code to check it.
+      - id: d
+        text: A managed identity on the web app
+        why: |-
+          A managed identity is how the **app** authenticates to other services. It does not authenticate users calling the app.
+    explanation: |-
+      App Service built-in authentication (Easy Auth) handles sign-in with Microsoft Entra ID and other providers in a module that runs before your code. Configure "Require authentication" to block anonymous requests. User claims are passed to the app in headers such as `X-MS-CLIENT-PRINCIPAL`.
+  - id: appservice-persistent-storage
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/app-service/configure-custom-container
+    question: |-
+      A custom container writes uploaded files to `/home/uploads`. After a restart the files are **gone**. Which app setting controls whether `/home` is persisted for a Linux custom container?
+    answers:
+      - id: a
+        text: "`WEBSITES_PORT` set to the uploads path"
+        why: |-
+          `WEBSITES_PORT` tells App Service which port the container listens on. A path is not a valid value and it has nothing to do with storage.
+      - id: b
+        text: "`WEBSITE_LOCAL_CACHE_OPTION`"
+        why: |-
+          Local cache keeps a local copy of site content for Windows apps. It does not make `/home` persistent for a Linux custom container.
+      - id: c
+        text: "`WEBSITES_CONTAINER_START_TIME_LIMIT`"
+        why: |-
+          This controls how long App Service waits for the container to start. It does not affect storage.
+      - id: d
+        text: "`WEBSITES_ENABLE_APP_SERVICE_STORAGE`"
+        correct: true
+        why: |-
+          Set to `true`, the shared `/home` directory is persisted and shared across instances. When it is `false` (the default for custom containers), `/home` is not persisted.
+    explanation: |-
+      For custom Linux containers, files written inside the container are lost on restart unless they go to persistent storage:
+
+      - `WEBSITES_ENABLE_APP_SERVICE_STORAGE=true` persists `/home`;
+      - or mount Azure Storage (Azure Files or Blob) as a path.
+
+      For user uploads, writing directly to Blob Storage from the app is usually the better design.
+  - id: appservice-start-time
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/app-service/configure-custom-container
+    question: |-
+      A container that loads a large ML model takes about **6 minutes** to start listening. App Service keeps restarting it, and the logs say the container did not respond to pings. What should you change?
+    answers:
+      - id: a
+        text: Set `WEBSITES_CONTAINER_START_TIME_LIMIT` to `600`
+        correct: true
+        why: |-
+          This setting controls how long App Service waits for the container to start (230 seconds by default, up to 1,800). Raising it lets the slow model load finish.
+      - id: b
+        text: Set `WEBSITES_PORT` to `600`
+        why: |-
+          `WEBSITES_PORT` is the port the app listens on, not a timeout. Setting it to 600 would make App Service ping the wrong port.
+      - id: c
+        text: Enable Always On on the web app and its slots
+        why: |-
+          Always On prevents idle unloading after the app is running. It does not change the startup timeout.
+      - id: d
+        text: Add a health check path that returns 200 immediately
+        why: |-
+          Health check applies after startup to manage instances. The startup ping that is failing happens before that.
+    explanation: |-
+      On startup, App Service pings the container's port until it responds. If it does not respond within **`WEBSITES_CONTAINER_START_TIME_LIMIT`** seconds (default 230, maximum 1,800), the container is restarted.
+
+      Long-term, consider loading the model lazily or from a mounted volume so the container starts listening quickly.
+  - id: appservice-kv-user-identity
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/app-service/app-service-key-vault-references
+    question: |-
+      A web app has **only a user-assigned** managed identity, which has Key Vault Secrets User on the vault. Key Vault references show the error that the identity could not be found. What is missing?
+    answers:
+      - id: a
+        text: A system-assigned identity also needs Key Vault Secrets Officer
+        why: |-
+          Officer is a write role, and a system-assigned identity is not required. The issue is which identity App Service uses for references.
+      - id: b
+        text: The `keyVaultReferenceIdentity` property set to the identity's resource ID
+        correct: true
+        why: |-
+          By default App Service resolves references with the **system-assigned** identity. To use a user-assigned identity, set `keyVaultReferenceIdentity` on the app.
+      - id: c
+        text: The secret must be referenced with `VaultName` instead of `SecretUri`
+        why: |-
+          Both reference formats are valid and behave the same. The syntax is not causing the identity error.
+      - id: d
+        text: The vault must use access policies instead of Azure RBAC
+        why: |-
+          Key Vault references work with both permission models. Switching models does not change which identity is used.
+    explanation: |-
+      Key Vault references are resolved with the app's **system-assigned** identity by default. With a user-assigned identity:
+
+      ```bash
+      az webapp update --resource-group rg --name myapp \
+        --set keyVaultReferenceIdentity=<user-assigned identity resource ID>
+      ```
+
+      The identity also needs read access to secrets (Key Vault Secrets User, or a get-secret access policy) and network access to the vault.
+  - id: appservice-swap-preview
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/app-service/deploy-staging-slots
+    question: |-
+      Production has slot-specific settings that differ from staging. You want to **validate the staging app with production's settings applied** before traffic moves, and be able to cancel. What should you use?
+    answers:
+      - id: a
+        text: Auto swap on the staging slot
+        why: |-
+          Auto swap swaps immediately after each deployment, with no pause for validation.
+      - id: b
+        text: A regular swap, then swap back if it fails
+        why: |-
+          Production traffic would hit the new version before you validated it. Swapping back is a rollback, not a preview.
+      - id: c
+        text: Swap with preview (multi-phase swap)
+        correct: true
+        why: |-
+          Phase one applies the target slot's settings to the source slot and restarts it, so you can test it. Then you complete or cancel the swap.
+      - id: d
+        text: Testing in production with 0% traffic routing
+        why: |-
+          Traffic routing sends a percentage of users to the slot, but the slot keeps its own settings, not production's.
+    explanation: |-
+      Swap operations:
+
+      - **Swap**: warm-up with target settings, then switch.
+      - **Swap with preview**: stops after applying production settings to the staging slot, so you can validate; then **complete** or **cancel**.
+      - **Auto swap**: swap automatically after each deployment to the slot.
+
+      Slot-specific (sticky) settings and connection strings stay with their slot through all of these.
+  - id: appservice-connection-string-prefix
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/app-service/configure-common
+    question: |-
+      You define a **connection string** named `Catalog` of type **PostgreSQL** in the web app's configuration. A custom Linux container reads environment variables. Which variable name does it see?
+    answers:
+      - id: a
+        text: "`Catalog` (same as the name)"
+        why: |-
+          App settings are exposed under their own name, but connection strings get a type-specific prefix.
+      - id: b
+        text: "`CONNSTR_Catalog`"
+        why: |-
+          There is a prefix, but this is not its format. Prefixes include the type of the connection string.
+      - id: c
+        text: "`APPSETTING_Catalog`"
+        why: |-
+          `APPSETTING_` is a prefix used for app settings in some runtimes, not for connection strings.
+      - id: d
+        text: "`POSTGRESQLCONNSTR_Catalog`"
+        correct: true
+        why: |-
+          Connection strings are exposed as environment variables with a type prefix: `SQLCONNSTR_`, `SQLAZURECONNSTR_`, `MYSQLCONNSTR_`, `POSTGRESQLCONNSTR_` or `CUSTOMCONNSTR_`.
+    explanation: |-
+      App Service exposes **app settings** as environment variables with their own names and **connection strings** with a type prefix, for example `POSTGRESQLCONNSTR_Catalog`. .NET apps can read connection strings through `IConfiguration` without the prefix, but code reading raw environment variables must use the prefixed name.
+  - id: appservice-swap-warmup
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/app-service/deploy-staging-slots
+    question: |-
+      After each slot swap, the first requests to production are slow because the app loads an embedding model lazily. The app exposes `/ready`, which returns 200 only once the model is loaded. How do you make the **swap wait until the app is ready**?
+    answers:
+      - id: a
+        text: Set `WEBSITE_SWAP_WARMUP_PING_PATH` to `/ready`
+        correct: true
+        why: |-
+          During a swap App Service warms up the source slot by calling this path. Combined with `WEBSITE_SWAP_WARMUP_PING_STATUSES`, the swap only completes after the expected response.
+      - id: b
+        text: Set the health check path to `/ready`
+        why: |-
+          Health check manages running instances in rotation. It is not what the swap uses to decide when the slot is warm.
+      - id: c
+        text: Enable auto swap so the slot warms up first
+        why: |-
+          Auto swap triggers swaps automatically after deployment. It does not add a readiness condition to the swap.
+      - id: d
+        text: Increase `WEBSITES_CONTAINER_START_TIME_LIMIT`
+        why: |-
+          That only affects how long App Service waits for the container to start listening. A listening app can still be cold.
+    explanation: |-
+      Swap warm-up: before switching, App Service sends requests to the source slot (with the target slot's settings applied). Customize it with:
+
+      - `WEBSITE_SWAP_WARMUP_PING_PATH`: the path to ping, for example `/ready`;
+      - `WEBSITE_SWAP_WARMUP_PING_STATUSES`: the status codes that count as success, for example `200,202`.
+
+      Windows apps can also use `applicationInitialization` in `web.config`.

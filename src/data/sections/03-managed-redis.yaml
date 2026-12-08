@@ -5,6 +5,8 @@ title: Azure Managed Redis
 summary: Cache-aside, eviction policies, Pub/Sub vs Streams
 questions:
   - id: redis-cache-aside
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/architecture/patterns/cache-aside
     question: |-
       A product API reads data from Azure Database for PostgreSQL, and you want to offload the database with **Azure Managed Redis** using the **cache-aside** pattern. Which implementation follows the pattern and does not leave stale data in the cache forever?
     answers:
@@ -48,6 +50,8 @@ questions:
 
       Two safeguards against stale data: a **TTL** (upper bound on an entry's life) and **invalidation** on write. Deleting the key is safer than overwriting it, because it avoids races between concurrent writers.
   - id: redis-eviction
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/redis/best-practices-memory-management
     question: |-
       An Azure Managed Redis instance is used **purely as a cache**. The application writes some keys without a TTL. When memory fills up, writes fail with `OOM command not allowed when used memory > 'maxmemory'`. The eviction policy is `volatile-lru`.
 
@@ -79,6 +83,8 @@ questions:
 
       The `volatile-` prefix is the most common trap: if keys have no TTL, eviction has nothing to remove. For Redis used purely as a cache, pick `allkeys-lru` (or `allkeys-lfu`). For Redis mixing cache with durable data, set TTLs on the cache keys and stay with `volatile-*`.
   - id: redis-streams
+    difficulty: hard
+    article: https://redis.io/docs/latest/develop/data-types/streams/
     question: |-
       Several worker instances must process embedding-generation jobs published by an API. Requirements:
 
@@ -123,3 +129,522 @@ questions:
       ```
 
       If you need guaranteed delivery, a DLQ and transactions, the exam answer is more likely **Service Bus** than Redis.
+  - id: redis-ttl-set
+    difficulty: easy
+    article: https://redis.io/docs/latest/commands/set/
+    question: |-
+      You cache a product as a string and want it to **expire after 5 minutes**, set atomically in a single command. Which Redis command does that?
+    answers:
+      - id: a
+        text: "`SET product:42 <json> EX 300`"
+        correct: true
+        why: |-
+          `SET` with the `EX` option stores the value and sets a 300-second expiry in one atomic command. No window where the key exists without a TTL.
+      - id: b
+        text: "`SET product:42 <json> KEEPTTL 300`"
+        why: |-
+          `KEEPTTL` keeps the key's **existing** TTL when overwriting it and takes no number. It does not set a new 5-minute expiry.
+      - id: c
+        text: "`SETEX product:42 <json> 300`"
+        why: |-
+          `SETEX` exists, but its argument order is `SETEX key seconds value`. As written, the command is invalid.
+      - id: d
+        text: "`PERSIST product:42 300`"
+        why: |-
+          `PERSIST` does the opposite: it **removes** the TTL from a key so it never expires.
+    explanation: |-
+      Ways to set expiry in Redis:
+
+      - `SET key value EX seconds` (or `PX` milliseconds): atomic set + expiry, the usual choice;
+      - `EXPIRE key seconds`: add a TTL to an existing key;
+      - `TTL key`: seconds left, `-1` = no expiry, `-2` = key does not exist;
+      - `PERSIST key`: remove the TTL.
+
+      Every cache entry should have a TTL, so stale data eventually disappears even when invalidation fails.
+  - id: redis-ttl-minus-one
+    difficulty: easy
+    article: https://redis.io/docs/latest/commands/ttl/
+    question: |-
+      While debugging a stale cache entry you run `TTL session:abc` and Redis returns **-1**. What does that mean?
+    answers:
+      - id: a
+        text: The key does not exist
+        why: |-
+          A missing key returns **-2**, not -1. Here the key is present, so the problem is elsewhere.
+      - id: b
+        text: The key expired one second ago
+        why: |-
+          An expired key is removed and behaves like a missing key (-2). Redis does not report how long ago it expired.
+      - id: c
+        text: The key exists but has no expiry set
+        correct: true
+        why: |-
+          -1 means the key exists and will live until it is deleted or evicted. Someone wrote it without `EX` or `EXPIRE`, which explains the stale entry.
+      - id: d
+        text: The key is about to be evicted under memory pressure
+        why: |-
+          `TTL` knows nothing about eviction. Eviction is decided by the memory policy at the moment memory runs out.
+    explanation: |-
+      `TTL` return values: a positive number of seconds left, **-1** if the key has no expiry, **-2** if the key does not exist. `PTTL` gives the same in milliseconds.
+
+      A cache key with TTL -1 is a common source of stale data: always write cache entries with an expiry.
+  - id: redis-sorted-set
+    difficulty: easy
+    article: https://redis.io/docs/latest/develop/data-types/sorted-sets/
+    question: |-
+      You need a **real-time leaderboard**: add or update a player's score and fetch the top 10 players by score quickly. Which Redis data type fits best?
+    answers:
+      - id: a
+        text: A list, with `LPUSH` and `LRANGE`
+        why: |-
+          Lists keep insertion order, not score order. Updating a score would mean finding and moving elements yourself, which is slow.
+      - id: b
+        text: A sorted set, with `ZADD` and `ZREVRANGE`
+        correct: true
+        why: |-
+          Sorted sets keep members ordered by score. `ZADD` updates a score in O(log N), and reading the top 10 by descending score is a single cheap command.
+      - id: c
+        text: A hash, with `HSET` and `HGETALL`
+        why: |-
+          A hash maps fields to values without ordering. You would fetch all players and sort them in the application every time.
+      - id: d
+        text: A stream, with `XADD` and `XRANGE`
+        why: |-
+          Streams are append-only logs ordered by entry id (time). They are for events and consumer groups, not ranking by score.
+    explanation: |-
+      Pick the data type by access pattern:
+
+      - **String**: cached values, counters (`INCR`).
+      - **Hash**: objects with fields.
+      - **List**: simple queues, recent items.
+      - **Set**: unique membership.
+      - **Sorted set**: ranking by score, leaderboards, time-ordered indexes.
+      - **Stream**: durable event log with consumer groups.
+  - id: redis-singleton-client
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/redis/best-practices-connection
+    question: |-
+      An API creates a **new Redis connection for every incoming HTTP request** and closes it afterwards. Under load, latency spikes and the cache reports a huge number of connections. What is the recommended fix?
+    answers:
+      - id: a
+        text: Scale the cache up to a larger memory size
+        why: |-
+          A larger cache allows more connections but does not fix the cost of opening a TLS connection for every request. The pattern itself is wrong.
+      - id: b
+        text: Switch every command to pipelining
+        why: |-
+          Pipelining batches commands on one connection. It helps throughput, but the app would still open and close a connection per request.
+      - id: c
+        text: Disable TLS so connections open faster
+        why: |-
+          Weakening security to hide a client bug is never the answer, and the connection churn would remain.
+      - id: d
+        text: Reuse one long-lived client across requests
+        correct: true
+        why: |-
+          Redis clients are designed to be shared and multiplexed. One client per process (for example a single `ConnectionMultiplexer` in .NET) avoids connection storms and TLS handshake costs.
+    explanation: |-
+      Connection best practices for Azure Managed Redis:
+
+      - create the client **once** and reuse it (singleton or pool);
+      - configure sensible timeouts and retry with backoff;
+      - use TLS and prefer Microsoft Entra ID authentication over access keys.
+
+      Connection churn (open/close per request) is one of the most common causes of high latency and server load.
+  - id: redis-entra-auth
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/redis/entra-for-authentication
+    question: |-
+      Your security team wants Azure Managed Redis clients to authenticate **without any shared secrets** in configuration. What should you use?
+    answers:
+      - id: a
+        text: Entra ID auth with a managed identity
+        correct: true
+        why: |-
+          Clients obtain an Entra token through a managed identity (for example via `DefaultAzureCredential`) and use it as the password. No access key is stored anywhere, and keys can be disabled.
+      - id: b
+        text: The primary access key stored in App Settings
+        why: |-
+          Still a shared secret, just stored in a different place. Anyone who reads the app settings gets full access to the cache.
+      - id: c
+        text: The secondary access key, rotated monthly
+        why: |-
+          Rotation reduces the window of exposure but it is still a shared secret, which is exactly what the requirement excludes.
+      - id: d
+        text: A SAS token generated for the cache
+        why: |-
+          SAS tokens belong to Azure Storage and some other services, not Redis. There is no Redis SAS.
+    explanation: |-
+      Azure Managed Redis supports **Microsoft Entra ID** authentication: assign the identity an access policy on the cache, acquire a token with `azure-identity`, and pass it as the password (the client libraries have helpers that refresh it). Access keys can then be disabled.
+
+      This is the same keyless pattern as Key Vault, Cosmos DB, Service Bus and Storage.
+  - id: redis-pubsub-vs-streams
+    difficulty: medium
+    article: https://redis.io/docs/latest/develop/data-types/streams/
+    question: |-
+      A notification service subscribes to a Redis **Pub/Sub** channel. After a deployment, the service was down for 2 minutes and **lost every message** published in that time. Which Redis feature would have prevented the loss?
+    answers:
+      - id: a
+        text: Pattern subscriptions with `PSUBSCRIBE`
+        why: |-
+          `PSUBSCRIBE` only changes which channels a subscriber matches. Delivery is still fire-and-forget to whoever is connected at that moment.
+      - id: b
+        text: Enabling RDB persistence on the cache
+        why: |-
+          Persistence saves keys to disk. Pub/Sub messages are never stored as keys, so there is nothing to persist.
+      - id: c
+        text: Streams with a consumer group and `XACK`
+        correct: true
+        why: |-
+          Streams store entries durably. A consumer group remembers what was delivered, and unacknowledged entries stay pending, so a restarted consumer continues where it stopped.
+      - id: d
+        text: A Lua script that republishes each message twice
+        why: |-
+          Publishing twice to nobody is still publishing to nobody. Pub/Sub has no buffer for disconnected subscribers.
+    explanation: |-
+      **Pub/Sub**: at-most-once, fire-and-forget. Messages go only to subscribers connected right now; nothing is stored.
+
+      **Streams**: an append-only log (`XADD`). With **consumer groups** (`XGROUP CREATE`, `XREADGROUP`), each entry is delivered to one consumer in the group, tracked in a pending list until `XACK`, and can be reclaimed by another consumer (`XAUTOCLAIM`) if the first one crashes.
+  - id: redis-cache-invalidation
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/architecture/patterns/cache-aside
+    question: |-
+      With cache-aside, a product's price is updated in the database. What should the write path do with the cache to keep reads correct **and** simple?
+    answers:
+      - id: a
+        text: Nothing; the entry will be refreshed when its TTL expires
+        why: |-
+          Users would see the old price until expiry. TTL is a safety net for missed invalidations, not the primary mechanism.
+      - id: b
+        text: Update the database, then delete the cached key
+        correct: true
+        why: |-
+          Deleting (invalidating) after the database write means the next read misses and loads the fresh value. It avoids writing a possibly stale value into the cache.
+      - id: c
+        text: Delete the cached key, then update the database
+        why: |-
+          Between the delete and the database write, another reader can miss, load the old price and put it back in the cache, where it stays until the TTL expires.
+      - id: d
+        text: Flush the whole cache with `FLUSHALL`
+        why: |-
+          It works, but it throws away every cached entry, causes a stampede of misses on the database, and is wildly out of proportion to one changed price.
+    explanation: |-
+      Cache-aside: on read, check the cache, on a miss load from the database and store with a TTL. On write, **update the source of truth first, then invalidate the cached key**.
+
+      Keep a TTL on every entry anyway, because invalidation can fail (network error, crash between the two steps). The pattern accepts brief inconsistency; if you need stronger guarantees, consider write-through or versioned keys.
+  - id: redis-noeviction
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/redis/best-practices-memory-management
+    question: |-
+      A cache configured with the **`noeviction`** policy reaches its memory limit. What happens to new write commands?
+    answers:
+      - id: a
+        text: The oldest keys are deleted to make room
+        why: |-
+          That describes an LRU-type policy such as `allkeys-lru`. `noeviction` never removes keys on its own.
+      - id: b
+        text: Keys with the shortest TTL are deleted first
+        why: |-
+          That is `volatile-ttl`. With `noeviction`, TTL-based expiry still happens, but nothing is evicted to free memory.
+      - id: c
+        text: Writes are queued until memory is freed
+        why: |-
+          Redis does not queue commands waiting for memory. A command either runs or fails immediately.
+      - id: d
+        text: Writes fail with an out-of-memory error
+        correct: true
+        why: |-
+          With `noeviction`, commands that need more memory return an OOM error, while reads keep working. Fine for data you must not lose, bad for a pure cache.
+    explanation: |-
+      Main eviction policies:
+
+      - `noeviction`: writes fail when memory is full;
+      - `allkeys-lru` / `allkeys-lfu`: evict any key, least recently / least frequently used;
+      - `volatile-lru` / `volatile-lfu` / `volatile-ttl`: evict only keys **with a TTL**;
+      - `allkeys-random`, `volatile-random`.
+
+      For a pure cache, `allkeys-lru` is the usual choice. A `volatile-*` policy with keys that have no TTL behaves like `noeviction`.
+  - id: redis-stampede
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/architecture/patterns/cache-aside
+    question: |-
+      A very popular cache key expires, and within milliseconds **hundreds of requests miss** and all query the database at once, overloading it. Which technique directly reduces this **cache stampede**?
+    answers:
+      - id: a
+        text: Switch the eviction policy to `allkeys-lfu`
+        why: |-
+          The key was not evicted, it expired. The eviction policy does not change what happens after a TTL runs out.
+      - id: b
+        text: Remove TTLs from all of the popular keys
+        why: |-
+          The stampede would stop, but the data would never refresh and you would need perfect invalidation, which cache-aside does not guarantee.
+      - id: c
+        text: Let one request rebuild the value under a lock
+        correct: true
+        why: |-
+          A short lock (for example `SET lock:key 1 NX EX 10`) lets one caller reload the value while others wait or serve the old copy. Adding random jitter to TTLs also spreads expiries.
+      - id: d
+        text: Add a read replica to the database
+        why: |-
+          More database capacity softens the blow but does not prevent hundreds of identical queries. It treats the symptom, not the cause.
+    explanation: |-
+      Cache stampede (thundering herd) mitigations:
+
+      - **single-flight / locking**: only one caller recomputes, using `SET ... NX EX` as a lightweight lock;
+      - **TTL jitter**: add a random offset so related keys do not expire together;
+      - **early refresh**: refresh hot keys shortly before they expire.
+  - id: redis-ft-create
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/redis/tutorial-vector-similarity
+    question: |-
+      You store document chunks as Redis hashes with keys `doc:*` and a binary `embedding` field (1,536 float32 values). Which command creates an index that supports **vector similarity search** on that field?
+    answers:
+      - id: a
+        text: "`CREATE INDEX idx ON doc:* USING hnsw (embedding)`"
+        why: |-
+          That is PostgreSQL syntax. Redis has no SQL-style `CREATE INDEX` command.
+      - id: b
+        text: "`FT.CREATE idx ON HASH PREFIX 1 doc: SCHEMA embedding VECTOR HNSW ...`"
+        correct: true
+        why: |-
+          `FT.CREATE` (RediSearch) defines an index over hashes or JSON documents. A `VECTOR` field with HNSW or FLAT plus `TYPE`, `DIM` and `DISTANCE_METRIC` enables KNN queries.
+      - id: c
+        text: "`ZADD idx:vectors <score> doc:*` with the embedding as the score"
+        why: |-
+          Sorted set scores are single numbers. A 1,536-dimension vector cannot be a score, and sorted sets do not compute vector distances.
+      - id: d
+        text: "`HSET idx:meta type vector dims 1536 field embedding`"
+        why: |-
+          This just writes an ordinary hash with some fields. Redis would not treat it as an index definition.
+    explanation: |-
+      Vector search in Redis uses the search module:
+
+      ```text
+      FT.CREATE idx ON HASH PREFIX 1 doc:
+        SCHEMA content TEXT
+               embedding VECTOR HNSW 6 TYPE FLOAT32 DIM 1536 DISTANCE_METRIC COSINE
+      ```
+
+      Query with KNN syntax: `FT.SEARCH idx "*=>[KNN 5 @embedding $vec AS score]" PARAMS 2 vec <bytes> DIALECT 2`. Vector algorithms: **FLAT** (exact) and **HNSW** (approximate).
+  - id: redis-semantic-cache
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/redis/tutorial-semantic-cache
+    question: |-
+      LLM calls are slow and expensive, and many users ask the **same question in different words**. How does a **semantic cache** in Redis reduce the number of LLM calls?
+    answers:
+      - id: a
+        text: It hashes the exact prompt text and caches the answer by that hash
+        why: |-
+          That is a plain (exact-match) cache. "How do I reset my password?" and "Forgot my password, help" would get different hashes and both call the LLM.
+      - id: b
+        text: It stores the model weights in Redis so inference runs closer to the app
+        why: |-
+          Redis does not run models. A semantic cache stores prompts and responses, not model weights.
+      - id: c
+        text: It caches the embedding model's output so embeddings are reused
+        why: |-
+          Caching embeddings saves embedding calls, but the expensive LLM completion would still run for every question.
+      - id: d
+        text: It reuses a stored answer when a new prompt's embedding is close enough
+        correct: true
+        why: |-
+          The prompt is embedded and searched against embeddings of earlier prompts. If the nearest one is within a similarity threshold, its stored response is returned without calling the LLM.
+    explanation: |-
+      Semantic cache flow:
+
+      1. Embed the incoming prompt.
+      2. Run a vector search in Redis over cached prompt embeddings.
+      3. If the best match is above the similarity threshold, return its cached answer.
+      4. Otherwise call the LLM, then store the prompt embedding and the answer (with a TTL).
+
+      The threshold is the key tuning knob: too loose returns wrong answers, too strict barely hits.
+  - id: redis-volatile-lru
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/redis/best-practices-memory-management
+    question: |-
+      A cache uses the **`volatile-lru`** eviction policy. The app writes most keys **without a TTL**. Memory fills up and writes start failing with OOM errors. Why?
+    answers:
+      - id: a
+        text: "`volatile-lru` evicts only keys with an expiry set"
+        correct: true
+        why: |-
+          `volatile-*` policies choose eviction candidates only among keys with a TTL. If most keys have none, there is little to evict and Redis behaves like `noeviction`.
+      - id: b
+        text: "`volatile-lru` evicts only keys accessed in the last minute"
+        why: |-
+          LRU evicts the **least** recently used keys among the candidates. There is no one-minute window in the policy.
+      - id: c
+        text: "`volatile-lru` requires persistence to be enabled"
+        why: |-
+          Eviction policies are independent of RDB/AOF persistence.
+      - id: d
+        text: "`volatile-lru` only works on clustered caches"
+        why: |-
+          Eviction policies work the same on single-node and clustered caches.
+    explanation: |-
+      `volatile-lru`, `volatile-lfu`, `volatile-ttl` and `volatile-random` only consider keys that have an expiry. If you rely on them, give every cache key a TTL, or switch to `allkeys-lru` for a pure cache.
+  - id: redis-streams-pending
+    difficulty: hard
+    article: https://redis.io/docs/latest/develop/data-types/streams/
+    question: |-
+      Workers read a Redis stream through a consumer group with `XREADGROUP`. One worker **crashed** after reading 50 entries but before acknowledging them. How do other workers process those entries?
+    answers:
+      - id: a
+        text: The entries are redelivered automatically after the visibility timeout
+        why: |-
+          Redis Streams have no visibility timeout like a cloud queue. Pending entries stay assigned to the crashed consumer until someone claims them.
+      - id: b
+        text: Read them again with `XREAD` from offset `0`
+        why: |-
+          `XREAD` ignores consumer group state and would return the whole stream from the beginning, including everything already processed.
+      - id: c
+        text: Claim them with `XAUTOCLAIM` after they have been idle long enough
+        correct: true
+        why: |-
+          Unacknowledged entries stay in the group's pending entries list. `XAUTOCLAIM` (or `XPENDING` + `XCLAIM`) transfers entries idle for longer than a threshold to a live consumer.
+      - id: d
+        text: They are lost, because the group cursor has already advanced
+        why: |-
+          The cursor did advance, but the entries remain in the pending list precisely so they are not lost. That is the point of `XACK`.
+    explanation: |-
+      Consumer group lifecycle:
+
+      1. `XREADGROUP GROUP g c1 ... STREAMS s >` delivers new entries and records them as **pending** for `c1`.
+      2. After processing, `XACK s g <id>` removes them from the pending list.
+      3. If a consumer dies, `XPENDING` shows its entries and `XAUTOCLAIM` / `XCLAIM` reassigns them.
+
+      This gives **at-least-once** processing, so handlers should be idempotent.
+  - id: redis-ha-dev
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/redis/high-availability
+    question: |-
+      For a **non-production** Azure Managed Redis instance, you want to minimize cost and can accept downtime and data loss if a node fails. Which setting directly reduces the price?
+    answers:
+      - id: a
+        text: Enable AOF persistence
+        why: |-
+          Persistence protects data and adds cost and overhead. It moves in the opposite direction of the requirement.
+      - id: b
+        text: Disable high availability (replication)
+        correct: true
+        why: |-
+          High availability keeps replicas on separate nodes. Turning it off for dev/test removes the replicas and lowers the cost, accepting that a failure means downtime and data loss.
+      - id: c
+        text: Switch the clustering policy from Enterprise to OSS
+        why: |-
+          The clustering policy changes how clients connect to shards. It does not decide whether data is replicated or how much you pay for it.
+      - id: d
+        text: Change the eviction policy to `allkeys-lru`
+        why: |-
+          The eviction policy decides what is removed when memory is full. It has no effect on the price of the instance.
+    explanation: |-
+      Azure Managed Redis runs with **high availability** by default: data is replicated across nodes, giving an SLA. For non-production workloads you can **disable high availability** to cut cost; there is then no SLA, and a node failure loses data.
+
+      Production caches should keep HA on, and for durable data consider persistence (RDB snapshots or AOF).
+  - id: redis-write-through
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/architecture/patterns/cache-aside
+    question: |-
+      A catalog service uses cache-aside with invalidation. Product data changes rarely, but when it does, the **first request after each change is slow** because it misses and loads from the database. You want reads to stay fast after updates. What should you change?
+    answers:
+      - id: a
+        text: Lower the TTL so entries are refreshed more often
+        why: |-
+          Shorter TTLs cause **more** misses, not fewer. The first request after each expiry would still be slow.
+      - id: b
+        text: Switch to `noeviction` so entries are never removed
+        why: |-
+          The miss is caused by invalidation on update, not eviction. The eviction policy would not change anything here.
+      - id: c
+        text: Move the cache into each app instance's memory
+        why: |-
+          An in-process cache still misses after invalidation and also creates consistency problems between instances.
+      - id: d
+        text: Write the new value to the cache on update (write-through)
+        correct: true
+        why: |-
+          Updating the cache together with the database means readers find the fresh value immediately, so there is no cold miss after a change. It costs extra work on writes, which are rare here.
+    explanation: |-
+      Caching strategies:
+
+      - **Cache-aside**: load on miss, invalidate on write. Simple, but the first read after a change misses.
+      - **Write-through**: write to the cache together with the source of truth, so the cache always holds the latest value.
+      - **Write-behind**: write to the cache and persist asynchronously. Fast, but risk of data loss.
+
+      Write-through fits read-heavy, rarely changing data where post-update latency matters. Keep a TTL as a safety net.
+  - id: redis-knn-filter
+    difficulty: hard
+    article: https://redis.io/docs/latest/develop/interact/search-and-query/
+    question: |-
+      A Redis vector index has a `TAG` field `tenant` and a `VECTOR` field `embedding`. You need the **5 nearest chunks for tenant `acme` only**. Which `FT.SEARCH` query string does that?
+    answers:
+      - id: a
+        text: "`\"*=>[KNN 5 @embedding $vec]\"` then filter `acme` in code"
+        why: |-
+          Filtering after KNN returns 5 global neighbors and then drops other tenants, so you may end up with fewer than 5 results, or none.
+      - id: b
+        text: "`\"@tenant:{acme} @embedding:[KNN 5 $vec]\"`"
+        why: |-
+          The KNN clause must follow the `=>` arrow syntax. This form is not valid vector query syntax.
+      - id: c
+        text: "`\"(@tenant:{acme})=>[KNN 5 @embedding $vec]\"`"
+        correct: true
+        why: |-
+          The part before `=>` is a pre-filter: KNN runs only over documents matching `@tenant:{acme}`. It returns the 5 nearest chunks belonging to that tenant.
+      - id: d
+        text: "`\"*=>[KNN 5 @embedding $vec FILTER tenant=acme]\"`"
+        why: |-
+          There is no `FILTER` keyword inside the KNN clause. Filters go in the query expression before the arrow.
+    explanation: |-
+      Redis hybrid queries have the form `<filter>=>[KNN k @field $param AS score]`:
+
+      ```text
+      FT.SEARCH idx "(@tenant:{acme} @lang:{en})=>[KNN 5 @embedding $vec AS score]"
+        PARAMS 2 vec <bytes> SORTBY score DIALECT 2
+      ```
+
+      `*` means no filter. Filtering before KNN is the Redis answer to "RAG with metadata filtering".
+  - id: redis-rate-limit-race
+    difficulty: hard
+    article: https://redis.io/docs/latest/commands/incr/
+    question: |-
+      A per-user rate limiter allows 100 calls per minute. Under concurrent load, users regularly get **more than 100** calls through:
+
+      ```python
+      count = int(r.get(key) or 0)
+      if count >= 100:
+          raise TooManyRequests()
+      r.set(key, count + 1, ex=60)
+      ```
+
+      What is the correct fix?
+    answers:
+      - id: a
+        text: Use `INCR`, then `EXPIRE` when the result is 1
+        correct: true
+        why: |-
+          `INCR` increments atomically on the server, so concurrent callers always see distinct counts. Setting `EXPIRE` when the counter is first created starts the one-minute window (wrap both in a transaction or Lua script for full safety).
+      - id: b
+        text: Read the counter with `MGET` instead of a `GET`
+        why: |-
+          `MGET` reads several keys at once but still separates the read from the write. Two callers can read the same value and both pass the check.
+      - id: c
+        text: Move the counter into a hash with `HSET`
+        why: |-
+          The data type is not the problem. Any read-then-write sequence in the client has the same race between concurrent requests.
+      - id: d
+        text: Increase the key's TTL to 120 seconds
+        why: |-
+          A longer TTL changes the window size, not the race. Concurrent requests would still read stale counts and slip through.
+    explanation: |-
+      Read-modify-write from the client is not atomic: two requests can both read 99 and both write 100. Redis commands themselves are atomic, so let the server do the increment:
+
+      ```python
+      count = r.incr(key)
+      if count == 1:
+          r.expire(key, 60)
+      if count > 100:
+          raise TooManyRequests()
+      ```
+
+      For multi-step logic that must be atomic, use `MULTI`/`EXEC` or a Lua script.

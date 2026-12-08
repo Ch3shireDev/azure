@@ -5,6 +5,8 @@ title: Azure Functions
 summary: Python v2 model, hosting plans, Cosmos DB trigger
 questions:
   - id: func-python-v2
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-functions/functions-reference-python
     question: |-
       You write a Python function using the **v2 programming model**. It must run for every message in the Service Bus queue `orders`. The `ServiceBusConnection__fullyQualifiedNamespace` app setting is configured for identity-based access.
 
@@ -67,6 +69,8 @@ questions:
 
       Identity-based connections: `<prefix>__fullyQualifiedNamespace` for Service Bus, `<prefix>__accountEndpoint` for Cosmos DB, plus an RBAC role (e.g. Azure Service Bus Data Receiver).
   - id: func-hosting-plan
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-functions/functions-scale
     question: |-
       You need to host Python functions that process AI jobs. Requirements:
 
@@ -106,6 +110,8 @@ questions:
 
       Keywords: "VNet + scale to zero" → **Flex Consumption**; "no cold start, long-running" → **Premium**.
   - id: func-cosmos-trigger
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-functions/functions-bindings-cosmosdb-v2-trigger
     question: |-
       You add a Cosmos DB trigger function that should react to every new or changed document in the `chats` container (for example, to refresh embeddings). After deployment the function never runs, and the logs say that the **lease container** could not be found.
 
@@ -145,3 +151,472 @@ questions:
       ```
 
       Several independent functions can read the same change feed as long as each one uses its own lease container (or its own lease prefix in a shared one).
+  - id: func-trigger-vs-binding
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-functions/functions-triggers-bindings
+    question: |-
+      Which statement about Azure Functions **triggers** and **bindings** is correct?
+    answers:
+      - id: a
+        text: A function can have several triggers and no bindings
+        why: |-
+          It is the other way round: exactly one trigger, and any number of bindings.
+      - id: b
+        text: Bindings start the function, triggers only pass data
+        why: |-
+          The trigger is what starts the function. Bindings connect it to data declaratively.
+      - id: c
+        text: "Exactly one trigger, plus optional bindings"
+        correct: true
+        why: |-
+          Every function has one trigger that defines how it is invoked. Input and output bindings are optional and connect to other services without SDK boilerplate.
+      - id: d
+        text: Bindings are only available in the Premium plan
+        why: |-
+          Bindings work in every hosting plan. They are a programming model feature, not a plan feature.
+    explanation: |-
+      **Trigger**: what invokes the function (HTTP, timer, Service Bus, Event Grid, Cosmos DB, Blob...). Exactly one per function, and it can also provide input data. **Bindings**: declarative input or output connections (read a Cosmos DB document, write to a queue). In the Python v2 model both are decorators.
+  - id: func-local-settings
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-functions/functions-run-local
+    question: |-
+      Where do you put connection settings for **local development** of a Function App, so they are used by Core Tools but **not deployed** to Azure?
+    answers:
+      - id: a
+        text: "`host.json` in the project root"
+        why: |-
+          `host.json` is deployed with the app and configures the runtime (logging, extensions). It is not for local secrets.
+      - id: b
+        text: "`function.json` per function"
+        why: |-
+          `function.json` defines triggers and bindings in older programming models. It is deployed too.
+      - id: c
+        text: "`requirements.txt`"
+        why: |-
+          `requirements.txt` lists Python package dependencies. It holds no settings.
+      - id: d
+        text: "`local.settings.json`"
+        correct: true
+        why: |-
+          `local.settings.json` holds app settings in its `Values` section for local runs. It is excluded from publishing by default and should not be committed.
+    explanation: |-
+      - **`local.settings.json`**: local-only app settings and connection strings (`Values`), not published.
+      - **App settings** in Azure: the equivalent in the cloud, exposed as environment variables.
+      - **`host.json`**: runtime configuration shared by all functions in the app, deployed with the code.
+  - id: func-publish
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-functions/functions-run-local
+    question: |-
+      You have a Python Function App project locally and an existing Function App `fa-rag` in Azure. Which Core Tools command deploys the project?
+    answers:
+      - id: a
+        text: "`func azure functionapp publish fa-rag`"
+        correct: true
+        why: |-
+          This Core Tools command packages the project and deploys it to the named Function App, building Python dependencies remotely by default.
+      - id: b
+        text: "`func start --deploy fa-rag`"
+        why: |-
+          `func start` runs the app locally. It has no deploy option.
+      - id: c
+        text: "`az functionapp create --name fa-rag`"
+        why: |-
+          This creates a new Function App resource. It does not deploy code.
+      - id: d
+        text: "`func new --target fa-rag`"
+        why: |-
+          `func new` creates a new function from a template in the local project.
+    explanation: |-
+      Core Tools commands: `func init` (new project), `func new` (new function), `func start` (run locally), `func azure functionapp publish <app>` (deploy). Alternatives: `az functionapp deployment source config-zip`, GitHub Actions, or VS Code.
+  - id: func-timer-cron
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-functions/functions-bindings-timer
+    question: |-
+      A timer-triggered function must run **every 5 minutes**. Which schedule expression is correct?
+    answers:
+      - id: a
+        text: "`*/5 * * * *`"
+        why: |-
+          That is a classic 5-field cron expression. Azure Functions timer triggers use NCRONTAB with six fields, starting with seconds.
+      - id: b
+        text: "`0 */5 * * * *`"
+        correct: true
+        why: |-
+          NCRONTAB format: `{second} {minute} {hour} {day} {month} {day-of-week}`. Second 0 of every fifth minute.
+      - id: c
+        text: "`5 * * * * *`"
+        why: |-
+          This means at second 5 of every minute, so once per minute, not every five minutes.
+      - id: d
+        text: "`PT5M` (ISO 8601 duration)"
+        why: |-
+          ISO 8601 durations are not accepted as timer schedules in this form. Use NCRONTAB (a TimeSpan is only valid on App Service plans).
+    explanation: |-
+      Timer triggers use **six-field NCRONTAB** expressions. Examples: `0 0 * * * *` every hour, `0 30 9 * * 1-5` at 9:30 on weekdays. The default time zone is UTC (configurable with `WEBSITE_TIME_ZONE` on some plans). Use `run_on_startup` carefully; it can cause unexpected executions.
+  - id: func-http-auth-level
+    difficulty: easy
+    article: https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger
+    question: |-
+      An HTTP-triggered function uses `auth_level=func.AuthLevel.FUNCTION`. How must a caller authenticate?
+    answers:
+      - id: a
+        text: "A Microsoft Entra ID access token"
+        why: |-
+          Function auth level checks API keys. Entra ID authentication is configured separately with App Service authentication.
+      - id: b
+        text: "A client certificate on each call"
+        why: |-
+          Client certificates are an App Service setting, not what the function auth level checks.
+      - id: c
+        text: "Nothing, the endpoint is open"
+        why: |-
+          That is `ANONYMOUS`. The function level requires a key.
+      - id: d
+        text: "A function key or host key"
+        correct: true
+        why: |-
+          Function-level authorization requires a function key or host key, passed as `?code=` or in the `x-functions-key` header.
+    explanation: |-
+      HTTP auth levels: **anonymous** (no key), **function** (function-specific or host key), **admin** (master key). Keys are shared secrets, so for real user authentication use App Service built-in authentication or API Management in front of the function.
+  - id: func-v2-blueprint
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-functions/functions-reference-python
+    question: |-
+      In the **Python v2 programming model**, how are triggers and bindings declared?
+    answers:
+      - id: a
+        text: In a `function.json` file next to each function
+        why: |-
+          That is the v1 model. In v2 there are no `function.json` files.
+      - id: b
+        text: With decorators on functions in `function_app.py`
+        correct: true
+        why: |-
+          The v2 model uses decorators such as `@app.route`, `@app.service_bus_queue_trigger` and `@app.cosmos_db_output` on a `func.FunctionApp()` instance.
+      - id: c
+        text: In `host.json` under the `bindings` section
+        why: |-
+          `host.json` configures the runtime and extensions globally, not per-function bindings.
+      - id: d
+        text: In app settings named `AzureWebJobs.<function>.Trigger`
+        why: |-
+          App settings can disable a function (`AzureWebJobs.<name>.Disabled`), but they do not define triggers.
+    explanation: |-
+      Python v2 model:
+
+      ```python
+      import azure.functions as func
+      app = func.FunctionApp()
+
+      @app.service_bus_queue_trigger(arg_name="msg", queue_name="docs",
+                                     connection="ServiceBusConnection")
+      @app.cosmos_db_output(arg_name="out", database_name="rag",
+                            container_name="chunks", connection="CosmosConnection")
+      def ingest(msg: func.ServiceBusMessage, out: func.Out[func.Document]):
+          out.set(func.Document.from_dict({"id": msg.message_id}))
+      ```
+
+      Blueprints (`func.Blueprint()`) split functions across files.
+  - id: func-sb-exception
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus-trigger
+    question: |-
+      A Service Bus-triggered function throws an exception for a message. With default settings, what happens to that message?
+    answers:
+      - id: a
+        text: It is completed and lost, because the function was invoked
+        why: |-
+          The runtime only completes messages after successful execution. A failure does not complete the message.
+      - id: b
+        text: "It is abandoned, retried, then dead-lettered"
+        correct: true
+        why: |-
+          On failure the runtime abandons the message. Service Bus redelivers it, and after `MaxDeliveryCount` deliveries it moves to the DLQ.
+      - id: c
+        text: It is moved to the DLQ immediately
+        why: |-
+          A single failure does not dead-letter the message. It is retried first.
+      - id: d
+        text: The function app stops and must be restarted
+        why: |-
+          One failing invocation does not stop the app. Other messages keep being processed.
+    explanation: |-
+      With the default `autoCompleteMessages = true`, the Functions runtime completes the message on success and abandons it on exception. Service Bus then handles retries and dead-lettering. Make the function idempotent, and monitor the DLQ.
+  - id: func-host-json
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-functions/functions-host-json
+    question: |-
+      A Service Bus-triggered function overloads a downstream API. You want to limit **how many messages each instance processes concurrently**, for all functions in the app. Where is this configured?
+    answers:
+      - id: a
+        text: "`local.settings.json` under `Values`"
+        why: |-
+          This file is only used locally. It does not reach Azure.
+      - id: b
+        text: In the function decorator's `connection` parameter
+        why: |-
+          `connection` names the app setting with the connection information. It does not control concurrency.
+      - id: c
+        text: "`maxConcurrentCalls` in `host.json`"
+        correct: true
+        why: |-
+          Extension settings such as Service Bus `maxConcurrentCalls` and `prefetchCount` live in `host.json` and apply per instance.
+      - id: d
+        text: "The queue's max delivery count setting"
+        why: |-
+          Max delivery count controls retries before dead-lettering. It does not limit concurrent processing.
+    explanation: |-
+      `host.json` example:
+
+      ```json
+      {
+        "version": "2.0",
+        "extensions": {
+          "serviceBus": { "maxConcurrentCalls": 4, "prefetchCount": 0 }
+        }
+      }
+      ```
+
+      Total concurrency also depends on the number of instances, which some plans let you cap (for example maximum instance count).
+  - id: func-identity-connection
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-functions/functions-identity-based-connections-tutorial
+    question: |-
+      A trigger uses `connection="ServiceBusConnection"`. You want to connect with the app's managed identity instead of a connection string. Which app setting do you add?
+    answers:
+      - id: a
+        text: "`ServiceBusConnection` set to `ManagedIdentity`"
+        why: |-
+          The setting value would be treated as a connection string, which "ManagedIdentity" is not.
+      - id: b
+        text: "`ServiceBusConnection__credential` only"
+        why: |-
+          `__credential` can be set to `managedidentity`, but without the namespace the runtime does not know where to connect.
+      - id: c
+        text: "`AzureWebJobsServiceBus` with the namespace name"
+        why: |-
+          This is a legacy default connection name. It still expects a connection string, not an identity-based configuration.
+      - id: d
+        text: "`ServiceBusConnection__fullyQualifiedNamespace`"
+        correct: true
+        why: |-
+          Identity-based connections use a prefix plus properties. `<name>__fullyQualifiedNamespace = sb-ai.servicebus.windows.net` makes the runtime use the managed identity.
+    explanation: |-
+      Identity-based connections in Functions use `<CONNECTION_NAME_PREFIX>__<property>` settings:
+
+      - Service Bus: `__fullyQualifiedNamespace`;
+      - Storage: `__accountName` or `__blobServiceUri` / `__queueServiceUri`;
+      - Cosmos DB: `__accountEndpoint`.
+
+      Optionally `__clientId` selects a user-assigned identity. The identity needs data roles (for example Azure Service Bus Data Receiver).
+  - id: func-durable
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-overview
+    question: |-
+      An ingestion workflow must **split a document into 200 chunks, embed them in parallel, then aggregate the results**, with reliable state even if instances restart. Which approach fits best?
+    answers:
+      - id: a
+        text: One HTTP function that does everything in a loop
+        why: |-
+          It hits HTTP and execution timeouts, has no parallelism control, and loses progress on any restart.
+      - id: b
+        text: Durable Functions with the fan-out/fan-in pattern
+        correct: true
+        why: |-
+          An orchestrator calls activity functions in parallel and waits for all of them, with state checkpointed automatically by the Durable runtime.
+      - id: c
+        text: A timer trigger that runs every second
+        why: |-
+          A timer schedules executions; it does not coordinate parallel work or aggregate results.
+      - id: d
+        text: Static variables to share state between functions
+        why: |-
+          Static state lives in one instance's memory. It is lost on restart and not shared across instances.
+    explanation: |-
+      Durable Functions patterns: **function chaining**, **fan-out/fan-in**, **async HTTP APIs**, **monitor**, **human interaction**, **aggregator (entities)**. Orchestrators must be deterministic; I/O happens in activity functions.
+  - id: func-cosmos-output
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-functions/functions-bindings-cosmosdb-v2-output
+    question: |-
+      A Python function must save each processed message as a document in Cosmos DB, **without using the Cosmos SDK directly**. What should you add?
+    answers:
+      - id: a
+        text: A Cosmos DB output binding and set the document on it
+        correct: true
+        why: |-
+          The output binding writes documents to the container when you call `set` on the output parameter. The runtime handles the client and connection.
+      - id: b
+        text: A Cosmos DB trigger on the target container
+        why: |-
+          The trigger reacts to changes in a container. It does not write documents.
+      - id: c
+        text: A Cosmos DB input binding with a SQL query
+        why: |-
+          Input bindings read documents into the function. They cannot write.
+      - id: d
+        text: An HTTP output binding pointing at the Cosmos endpoint
+        why: |-
+          HTTP output bindings return an HTTP response to the caller. They do not call other services.
+    explanation: |-
+      Cosmos DB bindings:
+
+      - **trigger**: change feed of a container (needs a lease container);
+      - **input**: read a document by id/partition key or by query;
+      - **output**: write (upsert) one or more documents.
+
+      In Python v2: `@app.cosmos_db_output(arg_name="doc", database_name=..., container_name=..., connection=...)`.
+  - id: func-app-insights
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-functions/functions-monitoring
+    question: |-
+      Which app setting connects a Function App to **Application Insights** for logs and telemetry?
+    answers:
+      - id: a
+        text: "`AzureWebJobsStorage`"
+        why: |-
+          `AzureWebJobsStorage` is the storage account used by the runtime for triggers, keys and state, not for telemetry.
+      - id: b
+        text: "`FUNCTIONS_EXTENSION_VERSION`"
+        why: |-
+          This setting picks the Functions runtime version (for example `~4`), not the monitoring destination.
+      - id: c
+        text: "`WEBSITE_CONTENTAZUREFILECONNECTIONSTRING`"
+        why: |-
+          It points to the storage account that holds the app's content share on some plans. It is unrelated to monitoring.
+      - id: d
+        text: "`APPLICATIONINSIGHTS_CONNECTION_STRING`"
+        correct: true
+        why: |-
+          The connection string tells the Functions host where to send traces, requests, dependencies and exceptions.
+    explanation: |-
+      Key Function App settings: `AzureWebJobsStorage` (runtime storage), `FUNCTIONS_WORKER_RUNTIME` (language), `FUNCTIONS_EXTENSION_VERSION` (`~4`), `APPLICATIONINSIGHTS_CONNECTION_STRING` (monitoring). Logging levels and sampling are tuned in `host.json` under `logging`.
+  - id: func-http-timeout
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-functions/functions-scale
+    question: |-
+      An HTTP-triggered function on a **Premium** plan runs a 10-minute report generation. The function timeout is set to 30 minutes, but callers get an **HTTP timeout after about 4 minutes**. Why, and what is the fix?
+    answers:
+      - id: a
+        text: Premium caps executions at 4 minutes; move to Dedicated
+        why: |-
+          Premium supports long executions (30 minutes by default, can be unbounded). The limit here is on the HTTP request, not the plan.
+      - id: b
+        text: "HTTP responses are capped at 230 seconds; go async"
+        correct: true
+        why: |-
+          HTTP-triggered functions must respond within 230 seconds regardless of the function timeout. Return 202 and process in the background, for example with Durable Functions' async HTTP API.
+      - id: c
+        text: "`functionTimeout` must also be set in `local.settings.json`"
+        why: |-
+          `functionTimeout` belongs in `host.json`. And no timeout setting changes the HTTP response limit.
+      - id: d
+        text: The client must send a `Keep-Alive` header
+        why: |-
+          Keep-alive reuses connections between requests. It does not extend the maximum time for one response.
+    explanation: |-
+      Two limits apply: the **function timeout** (`functionTimeout` in `host.json`, plan-dependent) and the **HTTP response limit of 230 seconds** from the front-end load balancer. For long work behind HTTP, use the **async request-reply** pattern: return 202 with a status URL, process in the background (Durable Functions or a queue), and let the client poll.
+  - id: func-flex-blob
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-functions/functions-bindings-storage-blob-trigger
+    question: |-
+      You migrate a function with a **blob trigger** to the **Flex Consumption** plan. Which blob trigger configuration is supported there?
+    answers:
+      - id: a
+        text: The default polling-based blob trigger
+        why: |-
+          Flex Consumption does not support the standard polling (log scanning) blob trigger.
+      - id: b
+        text: A blob trigger with `source = EventGrid`
+        correct: true
+        why: |-
+          On Flex Consumption, blob triggers must use the Event Grid source. Events notify the function of new blobs with lower latency than polling.
+      - id: c
+        text: Blob triggers are not available; use a timer and list blobs
+        why: |-
+          Blob triggers are available on Flex Consumption, but only with Event Grid as the source.
+      - id: d
+        text: A blob trigger with `maxDegreeOfParallelism` set to 1
+        why: |-
+          This setting does not exist for blob triggers, and concurrency is not what determines support on Flex.
+    explanation: |-
+      The **Event Grid-based blob trigger** (`source="EventGrid"`) uses an Event Grid subscription on the storage account to invoke the function. It is required on Flex Consumption and recommended elsewhere for lower latency and better scale than the polling trigger.
+  - id: func-flex-features
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-functions/flex-consumption-plan
+    question: |-
+      A new event-driven API must **scale to zero** when idle, reach private resources through a **VNet**, and avoid cold starts for a baseline of traffic by keeping a couple of instances warm. Which plan fits best at the lowest cost?
+    answers:
+      - id: a
+        text: "Consumption plan (Windows or Linux)"
+        why: |-
+          The classic Consumption plan has no VNet integration and no always-ready instances, so it fails two requirements.
+      - id: b
+        text: "Dedicated (App Service) plan with autoscale"
+        why: |-
+          It supports VNet integration, but it does not scale to zero; you pay for the instances all the time.
+      - id: c
+        text: "Premium plan with pre-warmed instances"
+        why: |-
+          Premium has VNet and pre-warmed instances, but it always keeps at least one instance running, so it never scales to zero.
+      - id: d
+        text: "Flex Consumption with always-ready instances"
+        correct: true
+        why: |-
+          Flex Consumption scales to zero, supports VNet integration, and lets you configure always-ready instances to avoid cold starts for baseline traffic.
+    explanation: |-
+      Hosting plans in short:
+
+      - **Flex Consumption**: serverless, scale to zero, VNet, always-ready instances, per-function scaling, Linux.
+      - **Consumption**: serverless, cold starts, no VNet (legacy for new apps).
+      - **Premium**: pre-warmed instances, VNet, no scale to zero, long executions.
+      - **Dedicated**: App Service plan, predictable cost, no scale to zero.
+  - id: func-storage-dependency
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-functions/functions-app-settings
+    question: |-
+      After a security hardening, the Function App's storage account had **its access keys disabled**. The app now fails to start, and timer triggers never fire. What is the most likely cause and fix?
+    answers:
+      - id: a
+        text: Timer triggers need a Service Bus namespace; add one
+        why: |-
+          Timers do not need Service Bus. They use the runtime storage account for schedule state and locks.
+      - id: b
+        text: "`AzureWebJobsStorage` needs identity-based settings"
+        correct: true
+        why: |-
+          The runtime storage connection still uses a connection string with a key. Configure `AzureWebJobsStorage__accountName` and grant the managed identity the required storage data roles.
+      - id: c
+        text: The app needs `WEBSITE_RUN_FROM_PACKAGE=0`
+        why: |-
+          Running from a package is unrelated to the storage account's authentication method.
+      - id: d
+        text: Disabled keys only affect blob triggers, so the cause is elsewhere
+        why: |-
+          The Functions host itself depends on the storage account (keys, timers, leases). Disabling keys breaks it, not only blob triggers.
+    explanation: |-
+      The Functions host uses `AzureWebJobsStorage` for host keys, timer schedule locks, blob trigger receipts and more. With keys disabled, configure an **identity-based** host storage connection (`AzureWebJobsStorage__accountName` or service URIs) and assign the identity roles such as **Storage Blob Data Owner** (plus Queue/Table roles when used).
+  - id: func-sb-sessions
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus-trigger
+    question: |-
+      A Service Bus queue was recreated with **sessions required**, so that each customer's messages are processed in order. The existing Python function with `@app.service_bus_queue_trigger` now **receives nothing**. What should you change?
+    answers:
+      - id: a
+        text: Lower `maxConcurrentCalls` to 1 in `host.json`
+        why: |-
+          Lower concurrency does not make the receiver session-aware. A non-session receiver still cannot read from a session-enabled queue.
+      - id: b
+        text: Set `cardinality` to `many` on the trigger
+        why: |-
+          Cardinality controls batching of messages per invocation. It does not enable session handling.
+      - id: c
+        text: Set `is_sessions_enabled=True` on the trigger
+        correct: true
+        why: |-
+          A session-enabled queue can only be read by a session-aware receiver. The trigger must be configured for sessions to accept them and process messages in order.
+      - id: d
+        text: Switch the trigger to receive-and-delete mode
+        why: |-
+          The receive mode is not the problem. Session-enabled entities require a session receiver in either mode.
+    explanation: |-
+      When `RequiresSession` is enabled on a queue or subscription, consumers must accept a session to receive. In Functions, set `isSessionsEnabled` (`is_sessions_enabled=True` in the Python v2 model). The runtime then locks one session at a time per worker and processes its messages in order; session concurrency is tuned with `maxConcurrentSessions` in `host.json`.

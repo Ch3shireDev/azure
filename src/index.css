@@ -222,6 +222,13 @@ fieldset:disabled .option {
 .md td {
   border: 1px solid var(--bs-border-color);
   padding: 0.25rem 0.5rem;
+  min-width: 7rem;
+  vertical-align: top;
+}
+
+.md th:first-child,
+.md td:first-child {
+  min-width: 6rem;
 }
 
 .hljs-keyword,
@@ -272,4 +279,29 @@ fieldset:disabled .option {
 .answer-why pre code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Anchored headings land below the sticky navbar. */
+.article :is(h1, h2, h3, h4) {
+  scroll-margin-top: 72px;
+}
+
+.article h1 {
+  font-size: 1.5rem;
+}
+
+.article h2 {
+  font-size: 1.25rem;
+  margin-top: 1.75rem;
+}
+
+.article h3 {
+  font-size: 1.05rem;
+  margin-top: 1.25rem;
+}
+
+.article blockquote {
+  border-left: 4px solid var(--bs-border-color);
+  padding-left: 0.75rem;
+  color: var(--bs-secondary-color);
 }

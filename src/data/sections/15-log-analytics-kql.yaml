@@ -5,6 +5,8 @@ title: Log Analytics + KQL
 summary: summarize and bin, joins across tables, container logs
 questions:
   - id: kql-summarize-bin
+    difficulty: easy
+    article: https://learn.microsoft.com/kusto/query/summarize-operator
     question: |-
       You need a chart of the number of **failed** requests in 5-minute buckets over the last hour, from the classic Application Insights `requests` table.
 
@@ -59,6 +61,8 @@ questions:
 
       Table names: classic Application Insights uses `requests`, `dependencies`, `exceptions` with `timestamp`; a workspace-based resource queried from Log Analytics uses `AppRequests`, `AppDependencies`, `AppExceptions` with `TimeGenerated`.
   - id: kql-join
+    difficulty: hard
+    article: https://learn.microsoft.com/kusto/query/join-operator
     question: |-
       For each failed request in the last 24 hours, you want to see the request name together with the **type of exception** thrown during that request.
 
@@ -115,6 +119,8 @@ questions:
 
       Performance tip: filter both sides **before** the join and put the smaller table on the left.
   - id: kql-container-logs
+    difficulty: medium
+    article: https://learn.microsoft.com/azure/azure-monitor/containers/container-insights-logs-schema
     question: |-
       Container Insights on AKS is configured with the **ContainerLogV2** schema. You need the stderr logs from the last 30 minutes for pods whose names start with `rag-api` in the `prod` namespace.
 
@@ -167,3 +173,440 @@ questions:
       `ContainerLogV2` can use the cheaper **Basic logs** plan, which limits querying capabilities and retention in exchange for lower ingestion cost.
 
       String operators: `has` (whole term, fast, uses the index), `contains` (substring, slower), `startswith`, `endswith`, `==` (exact, case-sensitive), `=~` (case-insensitive).
+  - id: kql-where-ago
+    difficulty: easy
+    article: https://learn.microsoft.com/kusto/query/ago-function
+    question: |-
+      Which query returns **failed requests from the last hour**?
+    answers:
+      - id: a
+        text: "`requests | where timestamp > ago(1h) and success == false`"
+        correct: true
+        why: |-
+          `ago(1h)` is "now minus one hour", and `success == false` keeps failed requests. Both conditions in one `where` are combined with `and`.
+      - id: b
+        text: "`requests | where timestamp > now(1h) and success == false`"
+        why: |-
+          `now(1h)` is one hour **in the future**. No request has a timestamp after that.
+      - id: c
+        text: "`requests | filter timestamp > ago(1h) | where success = false`"
+        why: |-
+          `filter` is accepted as an alias, but `=` is not a comparison operator in KQL. Equality is `==`.
+      - id: d
+        text: "`SELECT * FROM requests WHERE timestamp > ago(1h)`"
+        why: |-
+          KQL is not SQL. It is a pipeline of operators starting with a table name.
+    explanation: |-
+      KQL basics: start with a table, pipe (`|`) through operators. `ago(timespan)` subtracts from the current time; timespans look like `5m`, `1h`, `7d`. Comparison operators: `==`, `!=`, `<`, `>`, `<=`, `>=`, and `between (a .. b)`.
+  - id: kql-project-extend
+    difficulty: easy
+    article: https://learn.microsoft.com/kusto/query/extend-operator
+    question: |-
+      You want to **add a computed column** `durationSec = duration / 1000` and **keep all existing columns**. Which operator do you use?
+    answers:
+      - id: a
+        text: "`project durationSec = duration / 1000`"
+        why: |-
+          `project` keeps **only** the listed columns. All other columns would disappear.
+      - id: b
+        text: "`summarize durationSec = duration / 1000`"
+        why: |-
+          `summarize` aggregates rows; a plain expression without an aggregation function is invalid here.
+      - id: c
+        text: "`extend durationSec = duration / 1000`"
+        correct: true
+        why: |-
+          `extend` adds calculated columns while keeping every existing column.
+      - id: d
+        text: "`where durationSec = duration / 1000`"
+        why: |-
+          `where` filters rows. It cannot define new columns.
+    explanation: |-
+      Column operators: **`project`** (select/rename/compute, keep only listed), **`extend`** (add computed columns), **`project-away`** (drop columns), **`project-rename`**, **`project-keep`**.
+  - id: kql-top
+    difficulty: easy
+    article: https://learn.microsoft.com/kusto/query/top-operator
+    question: |-
+      Which query returns the **10 slowest requests** in the last day?
+    answers:
+      - id: a
+        text: "`requests | where timestamp > ago(1d) | take 10`"
+        why: |-
+          `take` returns 10 arbitrary rows with no ordering guarantee. They are not necessarily the slowest.
+      - id: b
+        text: "`requests | where timestamp > ago(1d) | top 10 by duration desc`"
+        correct: true
+        why: |-
+          `top N by column` sorts and returns the first N rows in one step: here the 10 longest durations.
+      - id: c
+        text: "`requests | where timestamp > ago(1d) | sort by duration asc | take 10`"
+        why: |-
+          Sorting ascending and taking 10 returns the **fastest** requests.
+      - id: d
+        text: "`requests | where timestamp > ago(1d) | summarize max(duration)`"
+        why: |-
+          This returns a single number, the maximum duration, not the 10 slowest requests.
+    explanation: |-
+      `take N` (alias `limit`) samples N rows. `top N by col [asc|desc]` returns ordered top rows (desc is the default). `sort by col` (alias `order by`) sorts the whole result.
+  - id: kql-has-contains
+    difficulty: easy
+    article: https://learn.microsoft.com/kusto/query/datatypes-string-operators
+    question: |-
+      You search a large `traces` table for messages containing the **whole word** `timeout`. Which operator is usually **fastest**?
+    answers:
+      - id: a
+        text: "`message contains \"timeout\"`"
+        why: |-
+          `contains` does a substring scan. It works but is slower than term-based matching on large tables.
+      - id: b
+        text: "`message matches regex \"timeout\"`"
+        why: |-
+          Regular expressions are the most expensive string matching option.
+      - id: c
+        text: "`message == \"timeout\"`"
+        why: |-
+          `==` requires the whole message to equal "timeout", so it would miss almost everything.
+      - id: d
+        text: "`message has \"timeout\"`"
+        correct: true
+        why: |-
+          `has` matches whole terms using the term index, which is much faster than substring search.
+    explanation: |-
+      String operators: `has` (term, indexed, fast), `contains` (substring), `startswith`, `endswith`, `==` (exact, case-sensitive), `=~` (case-insensitive equality), `in`, `matches regex`. Prefer `has` when you search for whole words.
+  - id: kql-count-by
+    difficulty: easy
+    article: https://learn.microsoft.com/kusto/query/summarize-operator
+    question: |-
+      Which query returns **the number of requests per result code**?
+    answers:
+      - id: a
+        text: "`requests | count by resultCode`"
+        why: |-
+          `count` is an operator that counts all rows; it does not take a `by` clause.
+      - id: b
+        text: "`requests | project count(), resultCode`"
+        why: |-
+          Aggregations like `count()` belong in `summarize`, not in `project`.
+      - id: c
+        text: "`requests | summarize count() by resultCode`"
+        correct: true
+        why: |-
+          `summarize` with `count()` and a `by` clause groups rows by result code and counts each group.
+      - id: d
+        text: "`requests | distinct resultCode | count`"
+        why: |-
+          This returns how many **distinct** result codes exist, not how many requests each has.
+    explanation: |-
+      `summarize <aggregation> by <columns>` is KQL's GROUP BY. Common aggregations: `count()`, `countif()`, `dcount()`, `avg()`, `sum()`, `min()`, `max()`, `percentile()`, `percentiles()`, `make_list()`, `arg_max()`.
+  - id: kql-percentiles
+    difficulty: medium
+    article: https://learn.microsoft.com/kusto/query/percentiles-aggregation-function
+    question: |-
+      You need **p50, p95 and p99 latency per operation name** for the last 24 hours. Which query is correct?
+    answers:
+      - id: a
+        text: "`requests | summarize percentiles(duration, 50, 95, 99) by name`"
+        correct: true
+        why: |-
+          `percentiles()` computes several percentiles in one aggregation, grouped by operation name.
+      - id: b
+        text: "`requests | summarize avg(duration), max(duration) by name`"
+        why: |-
+          Average and maximum are not percentiles. The average hides tail latency.
+      - id: c
+        text: "`requests | top 99 by duration | summarize by name`"
+        why: |-
+          This takes the 99 slowest rows overall and lists names. It computes no percentiles.
+      - id: d
+        text: "`requests | extend p = percentile(duration, 95) | project name, p`"
+        why: |-
+          `percentile()` is an aggregation and cannot be used in `extend` on individual rows.
+    explanation: |-
+      Percentiles are the standard way to describe latency. Use `percentile(col, N)` for one or `percentiles(col, 50, 95, 99)` for several (columns are named `percentile_duration_95` etc.). Add `where timestamp > ago(24h)` to limit the window.
+  - id: kql-render-timechart
+    difficulty: medium
+    article: https://learn.microsoft.com/kusto/query/render-operator
+    question: |-
+      You want a **line chart of request count per 5 minutes** for the last 6 hours. Which query produces it?
+    answers:
+      - id: a
+        text: "`requests | where timestamp > ago(6h) | summarize count() by name | render piechart`"
+        why: |-
+          This groups by operation name, not by time, and renders a pie chart.
+      - id: b
+        text: "`requests | where timestamp > ago(6h) | project timestamp | render timechart`"
+        why: |-
+          It only selects timestamps. Without aggregating into time bins, there is no count to plot over time.
+      - id: c
+        text: "`requests | where timestamp > ago(6h) | summarize count() by timestamp | render barchart`"
+        why: |-
+          Grouping by raw timestamps creates one bucket per distinct time value, and a bar chart is not a line chart.
+      - id: d
+        text: "`requests | where timestamp > ago(6h) | summarize count() by bin(timestamp, 5m) | render timechart`"
+        correct: true
+        why: |-
+          `bin(timestamp, 5m)` creates 5-minute buckets, `count()` aggregates each, and `render timechart` draws a line chart over time.
+    explanation: |-
+      Time series pattern: `summarize <agg> by bin(timestamp, <size>)` then `render timechart`. Add a second `by` column (for example `cloud_RoleName`) to get one line per series. Other render types: `barchart`, `columnchart`, `piechart`, `areachart`, `scatterchart`.
+  - id: kql-dcount-users
+    difficulty: medium
+    article: https://learn.microsoft.com/kusto/query/dcount-aggregation-function
+    question: |-
+      How do you count the **number of distinct users** who made requests in the last day, using `user_Id`?
+    answers:
+      - id: a
+        text: "`requests | summarize count(user_Id)`"
+        why: |-
+          `count(column)` counts non-empty values, so a user with 50 requests counts 50 times.
+      - id: b
+        text: "`requests | summarize dcount(user_Id)`"
+        correct: true
+        why: |-
+          `dcount()` returns the (estimated) number of distinct values, which is exactly the number of unique users.
+      - id: c
+        text: "`requests | summarize sum(user_Id)`"
+        why: |-
+          Summing IDs makes no sense, and `user_Id` is a string.
+      - id: d
+        text: "`requests | project user_Id | count`"
+        why: |-
+          This counts all rows, including repeated users.
+    explanation: |-
+      `dcount(col [, accuracy])` estimates distinct counts using HyperLogLog, fast and with small error. For an exact count on small sets: `summarize by user_Id | count`. Also useful: `dcountif()`.
+  - id: kql-countif-rate
+    difficulty: medium
+    article: https://learn.microsoft.com/kusto/query/countif-aggregation-function
+    question: |-
+      You need the **failure rate in percent** per operation. Which `summarize` expression computes it correctly?
+    answers:
+      - id: a
+        text: "`summarize rate = count() / countif(success == false) by name`"
+        why: |-
+          This divides the total by the failures, the inverse of a failure rate, and integer division may truncate.
+      - id: b
+        text: "`summarize rate = countif(success == false) by name`"
+        why: |-
+          This is the number of failures, not a rate.
+      - id: c
+        text: "`summarize rate = 100.0 * countif(success == false) / count() by name`"
+        correct: true
+        why: |-
+          `countif` counts failures, dividing by `count()` gives the share, and `100.0` forces floating-point math and a percentage.
+      - id: d
+        text: "`summarize rate = avg(toint(success)) * 100 by name`"
+        why: |-
+          Averaging `success` as 0/1 gives the **success** rate, not the failure rate the question asks for.
+    explanation: |-
+      `countif(predicate)` counts rows matching a condition inside `summarize`. Use a floating-point literal (`100.0`) to avoid integer division. With sampling enabled, prefer `sumif(itemCount, success == false) / sum(itemCount)`.
+  - id: kql-let
+    difficulty: medium
+    article: https://learn.microsoft.com/kusto/query/let-statement
+    question: |-
+      You want to define the time window **once** and reuse it in several places in a query. What do you use?
+    answers:
+      - id: a
+        text: "`let window = 2h;` at the top, then `ago(window)`"
+        correct: true
+        why: |-
+          `let` binds a name to a scalar, table expression or function for the rest of the query. Statements end with a semicolon.
+      - id: b
+        text: "`declare window = 2h` before the table name"
+        why: |-
+          `declare` exists only for query parameters in some contexts, not for local variables like this.
+      - id: c
+        text: "`set window = 2h;` at the top of the query"
+        why: |-
+          `set` configures request properties (for example query options), not variables.
+      - id: d
+        text: "`extend window = 2h` on the first table used"
+        why: |-
+          `extend` adds a column to each row. It does not define a reusable name across the query.
+    explanation: |-
+      ```kusto
+      let window = 2h;
+      let slow = requests | where timestamp > ago(window) and duration > 1s;
+      slow | summarize count() by name
+      ```
+
+      `let` can also define tabular expressions and user-defined functions.
+  - id: kql-parse
+    difficulty: medium
+    article: https://learn.microsoft.com/kusto/query/parse-operator
+    question: |-
+      Log lines look like `Embedded 128 chunks in 942 ms`. You want **numeric columns** `chunks` and `ms` to aggregate on. Which operator fits best?
+    answers:
+      - id: a
+        text: "`split()` on spaces, then index the array"
+        why: |-
+          It works, but you get strings by position and must cast and index them manually. Fragile if the text changes.
+      - id: b
+        text: "The `parse` operator with typed placeholders"
+        correct: true
+        why: |-
+          `parse message with "Embedded " chunks:int " chunks in " ms:int " ms"` extracts typed columns from the text in one readable step.
+      - id: c
+        text: "`summarize by message` to group the lines"
+        why: |-
+          Grouping by the whole message creates one group per distinct line and extracts nothing.
+      - id: d
+        text: "`where message has \"chunks\"` to filter them"
+        why: |-
+          This filters rows but does not extract any values.
+    explanation: |-
+      Text extraction in KQL: **`parse`** (pattern with literals and `name:type`), **`extract()`** (regex), `split()`, `parse_json()` / `todynamic()` for JSON. With structured logging (OpenTelemetry attributes), values land in `customDimensions` and need no parsing.
+  - id: kql-arg-max
+    difficulty: medium
+    article: https://learn.microsoft.com/kusto/query/arg-max-aggregation-function
+    question: |-
+      For each Kubernetes pod in `ContainerLogV2`, you want the **most recent log line** with all its columns. Which aggregation fits?
+    answers:
+      - id: a
+        text: "`summarize max(TimeGenerated) by PodName`"
+        why: |-
+          It returns the latest timestamp per pod, but not the rest of that row (the log message).
+      - id: b
+        text: "`top 1 by TimeGenerated` on the table"
+        why: |-
+          This returns only the single most recent row in the whole table, not one per pod.
+      - id: c
+        text: "`summarize take_any(*) by PodName`"
+        why: |-
+          `take_any` returns an arbitrary row per group, not the latest one.
+      - id: d
+        text: "`summarize arg_max(TimeGenerated, *) by PodName`"
+        correct: true
+        why: |-
+          `arg_max(col, *)` returns the row with the maximum value of `col` in each group, including all columns.
+    explanation: |-
+      `arg_max(ExprToMaximize, *)` / `arg_min(...)` return the full row at the max/min. A classic for "latest state per entity" (heartbeats, last error per service, last log per pod).
+  - id: kql-mv-expand
+    difficulty: hard
+    article: https://learn.microsoft.com/kusto/query/mv-expand-operator
+    question: |-
+      Each trace row has a dynamic array `customDimensions.retrievedDocIds`. You want to count **how often each document ID was retrieved** across all rows. Which query works?
+    answers:
+      - id: a
+        text: "`traces | summarize count() by tostring(customDimensions.retrievedDocIds)`"
+        why: |-
+          This groups by the whole array serialized as text, so `["a","b"]` and `["b"]` are different groups.
+      - id: b
+        text: "`traces | extend id = customDimensions.retrievedDocIds[0] | summarize count() by tostring(id)`"
+        why: |-
+          This only looks at the first element of each array and ignores the rest.
+      - id: c
+        text: "`traces | mv-expand id = customDimensions.retrievedDocIds | summarize count() by tostring(id)`"
+        correct: true
+        why: |-
+          `mv-expand` creates one row per array element, so each retrieved ID can be counted individually.
+      - id: d
+        text: "`traces | summarize make_set(customDimensions.retrievedDocIds)`"
+        why: |-
+          `make_set` builds a set of distinct arrays, not counts per element.
+    explanation: |-
+      `mv-expand` expands dynamic arrays or property bags into multiple rows (the reverse of `make_list`/`make_set`). Combine with `tostring()`/`toint()` because expanded values are `dynamic`.
+  - id: kql-join-kind
+    difficulty: hard
+    article: https://learn.microsoft.com/kusto/query/join-operator
+    question: |-
+      `A | join B on key` returns **fewer rows than expected**: when `A` has several rows with the same `key`, only one of them appears in the result. Why?
+    answers:
+      - id: a
+        text: "The default `innerunique` kind dedupes the left side"
+        correct: true
+        why: |-
+          Without `kind=`, KQL uses `innerunique`: duplicate keys on the left are reduced to one row before joining. Use `kind=inner` to keep all left rows.
+      - id: b
+        text: "The default join kind is `leftanti`, which drops matches"
+        why: |-
+          `leftanti` returns left rows **without** matches. It is never the default.
+      - id: c
+        text: "Joins always return at most one row per key in KQL"
+        why: |-
+          `kind=inner` and others can return multiple rows per key. The limit comes from the default kind.
+      - id: d
+        text: "The right table is sampled to 10,000 rows"
+        why: |-
+          There is no automatic sampling of the right side. Large right sides are just slower.
+    explanation: |-
+      Join kinds: `innerunique` (default), `inner`, `leftouter`, `rightouter`, `fullouter`, `leftanti`, `rightanti`, `leftsemi`, `rightsemi`. Put the smaller table on the left for performance, and filter both sides by time before joining.
+  - id: kql-make-series
+    difficulty: hard
+    article: https://learn.microsoft.com/kusto/query/make-series-operator
+    question: |-
+      A chart of errors per 5 minutes **skips intervals with zero errors**, making the line misleading. Which operator produces a series with **explicit zeros** for empty bins?
+    answers:
+      - id: a
+        text: "`summarize count() by bin(timestamp, 5m)`"
+        why: |-
+          `summarize` only emits bins that have rows, so empty intervals are simply missing.
+      - id: b
+        text: "`make-series count() default=0 on timestamp step 5m`"
+        correct: true
+        why: |-
+          `make-series` creates a regular time axis and fills missing bins with the default value, 0 here.
+      - id: c
+        text: "`summarize countif(true) by bin(timestamp, 5m)`"
+        why: |-
+          Still `summarize`: bins without rows are not produced at all.
+      - id: d
+        text: "`extend zero = 0 | render timechart`"
+        why: |-
+          Adding a constant column does not create rows for missing intervals.
+    explanation: |-
+      ```kusto
+      exceptions
+      | make-series errors = count() default=0 on timestamp from ago(1d) to now() step 5m
+      | render timechart
+      ```
+
+      `make-series` also enables series functions like `series_decompose_anomalies()` for anomaly detection.
+  - id: kql-union
+    difficulty: hard
+    article: https://learn.microsoft.com/kusto/query/union-operator
+    question: |-
+      You want **one list of all failures** in the last hour, combining failed `requests` and failed `dependencies`, with a column showing which table each row came from. You will append `| where timestamp > ago(1h) and success == false`. How should the query **start**?
+    answers:
+      - id: a
+        text: "`requests | join dependencies on operation_Id`"
+        why: |-
+          A join combines columns of related rows. It does not stack rows from two tables, and failures without a matching row would be lost.
+      - id: b
+        text: "`requests | lookup dependencies on operation_Id`"
+        why: |-
+          `lookup` is a join variant that enriches rows with columns from another table. It does not stack rows either.
+      - id: c
+        text: "`search in (requests, dependencies) *`"
+        why: |-
+          `search` looks for terms across columns and is slow. It is meant for exploration, not for stacking two tables with a source column.
+      - id: d
+        text: "`union withsource=Source requests, dependencies`"
+        correct: true
+        why: |-
+          `union` stacks rows from both tables, and `withsource` adds a column with the originating table name.
+    explanation: |-
+      `union` combines rows from several tables (columns are merged by name). Options: `withsource=<col>`, `kind=inner|outer`, and wildcards like `union App*`. It also works across workspaces with `workspace("name").Table`.
+  - id: kql-log-alert
+    difficulty: hard
+    article: https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-create-log-alert-rule
+    question: |-
+      You want an alert when the **failure rate of the `POST /chat` operation exceeds 5% in any 5-minute window**. Which log search query is the best basis for a log alert rule with a threshold of 5?
+    answers:
+      - id: a
+        text: "`requests | where success == false | summarize count() by bin(timestamp, 5m)`"
+        why: |-
+          This counts failures per bin for all operations. It is not a rate and not specific to `POST /chat`.
+      - id: b
+        text: "`requests | where name == \"POST /chat\" | summarize 100.0 * countif(not(success)) / count() by bin(timestamp, 5m)`"
+        correct: true
+        why: |-
+          It filters the operation, computes the failure percentage per 5-minute bin, and returns a numeric value the alert rule can compare with the threshold.
+      - id: c
+        text: "`requests | where name == \"POST /chat\" | summarize countif(not(success)) by bin(timestamp, 5m)`"
+        why: |-
+          This is the number of failures per bin, not a percentage. A busy 5 minutes would trigger the alert even with a low failure rate.
+      - id: d
+        text: "`exceptions | where outerMessage has \"chat\" | summarize count() by type, bin(timestamp, 5m)`"
+        why: |-
+          Exceptions do not equal failed requests, and a message text filter does not reliably identify the operation. It is also a count, not a rate.
+    explanation: |-
+      Log alert rules run a query on a schedule and evaluate a **measure** (a column or row count) against a threshold, optionally split by dimensions. Use `bin(timestamp, ...)` aligned with the aggregation granularity, and compute rates with `100.0 * countif(...) / count()`.
