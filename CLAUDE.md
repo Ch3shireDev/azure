@@ -36,3 +36,8 @@ Base path defaults to `/azure-ai-200-exam-preparation/`; override with `BASE_PAT
 
 - Unofficial project: keep the footer disclaimer ("not affiliated with Microsoft"). The Azure logo is used on purpose at the owner's request (`public/logo.svg`, icons generated from `public/favicon.svg` with ImageMagick).
 - Tone of UI feedback strings is dry/sarcastic, on purpose.
+
+## Git
+
+- Work directly on `master`, no feature branches. Commit and push freely.
+- Commit as the repo owner's own git identity. **No `Co-Authored-By: Claude` trailers or other AI attribution** in commits.
