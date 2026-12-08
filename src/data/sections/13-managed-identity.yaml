@@ -1,0 +1,120 @@
+id: managed-identity
+order: 13
+domain: security
+title: Managed identities
+summary: System- vs user-assigned, DefaultAzureCredential, identity-based connections
+questions:
+  - id: mi-user-assigned
+    question: |-
+      Five Container Apps and two Function Apps need the **same** permissions to Cosmos DB and Key Vault. The apps are frequently deleted and recreated by the CI/CD pipeline. You want role assignments to survive app recreation and be granted **before** the apps exist.
+
+      Which type of identity should you use?
+    answers:
+      - id: a
+        text: A system-assigned managed identity on each of the seven apps
+        why: |-
+          A system-assigned identity lives and dies with its resource. Every recreation produces a new principal, so role assignments disappear and must be granted again for all seven apps.
+      - id: b
+        text: An app registration with a client secret stored in each app
+        why: |-
+          That is a service principal with a secret you must store, protect and rotate. Managed identities exist precisely to eliminate such credentials.
+      - id: c
+        text: The cluster's kubelet identity, shared through the platform
+        why: |-
+          The kubelet identity belongs to AKS node pools and is used to pull images. It is not available to Container Apps or Function Apps at all.
+      - id: d
+        text: One user-assigned managed identity attached to all seven apps
+        correct: true
+        why: |-
+          A user-assigned identity is a standalone resource with its own lifecycle. You grant it roles once, in advance, and attach it to any number of apps; recreating an app does not affect it.
+    explanation: |-
+      | | System-assigned | User-assigned |
+      |---|---|---|
+      | Lifecycle | tied to the resource | independent resource |
+      | Sharing | one resource | many resources |
+      | Pre-provisioning roles | ✗ | ✓ |
+      | Typical use | a single app, simple setup | shared permissions, recreated resources, AKS workload identity |
+
+      When a resource has several user-assigned identities, the code must say which one to use (client ID). Both types are service principals in Entra ID with no secrets to manage.
+  - id: mi-default-azure-credential
+    question: |-
+      A Python app runs locally on a developer's machine and in Azure Container Apps with **two user-assigned identities** attached. It uses:
+
+      ```python
+      credential = DefaultAzureCredential()
+      ```
+
+      Locally it works. In Azure, calls to Key Vault fail with 403, although one of the identities has the Key Vault Secrets User role. What is the most likely fix?
+    answers:
+      - id: a
+        text: Replace it with `AzureCliCredential()` in the production code
+        why: |-
+          There is no logged-in Azure CLI inside the container. This credential would fail in Azure entirely, even worse than the current situation.
+      - id: b
+        text: Set `AZURE_CLIENT_ID` to the client ID of the identity with the role
+        correct: true
+        why: |-
+          With several user-assigned identities, `DefaultAzureCredential` does not know which one to pick and may use the wrong one. `AZURE_CLIENT_ID` (or `managed_identity_client_id=`) points it at the right identity.
+      - id: c
+        text: Grant the Key Vault Secrets User role to the developer's account
+        why: |-
+          The developer's account is used only locally (via Azure CLI or VS Code). In Azure, a managed identity is used, so this changes nothing.
+      - id: d
+        text: Enable the system-assigned identity, as user-assigned is unsupported
+        why: |-
+          `DefaultAzureCredential` fully supports user-assigned identities; it just needs to know the client ID when there is more than one.
+    explanation: |-
+      `DefaultAzureCredential` tries credentials in order (simplified):
+
+      1. **EnvironmentCredential** (`AZURE_CLIENT_ID` + `AZURE_TENANT_ID` + secret/certificate)
+      2. **WorkloadIdentityCredential** (AKS)
+      3. **ManagedIdentityCredential**
+      4. Developer tools: Azure CLI, Azure PowerShell, Azure Developer CLI, VS Code...
+
+      ```python
+      credential = DefaultAzureCredential(
+          managed_identity_client_id=os.environ["AZURE_CLIENT_ID"]
+      )
+      ```
+
+      Same code locally (your CLI login) and in Azure (managed identity) is the core idea. In production, consider `ManagedIdentityCredential` directly to avoid the probing chain.
+  - id: mi-identity-connection
+    question: |-
+      A Function App should receive Service Bus messages **without a connection string**. The trigger uses `connection="SbConn"`, and the Function App has a system-assigned identity.
+
+      Which two things are required? Choose the answer that contains both.
+    answers:
+      - id: a
+        text: |-
+          App setting `SbConn` with a SAS connection string, and the `Contributor` role on the namespace
+        why: |-
+          A SAS connection string is exactly what you wanted to avoid. And `Contributor` is a management-plane role that does not grant data-plane receive rights.
+      - id: b
+        text: |-
+          App setting `SbConn__fullyQualifiedNamespace`, and the `Azure Service Bus Data Receiver` role
+        correct: true
+        why: |-
+          The `__fullyQualifiedNamespace` suffix tells the runtime to use an identity-based connection. The data role allows receiving messages, so no secrets are involved.
+      - id: c
+        text: |-
+          App setting `SbConn__fullyQualifiedNamespace`, and the `Azure Service Bus Data Owner` role
+        why: |-
+          The setting is right, but Data Owner grants full access including management of entities. For a consumer, Data Receiver is the least-privilege choice.
+      - id: d
+        text: |-
+          App setting `SbConn__clientSecret` with a generated secret, and the `Data Receiver` role
+        why: |-
+          Managed identities have no client secret to configure. A `clientSecret` setting would mean a service principal, which brings the stored secret back.
+    explanation: |-
+      **Identity-based connections** in Azure Functions use app settings with a common prefix and a double underscore:
+
+      | Service | Setting |
+      |---|---|
+      | Service Bus | `<prefix>__fullyQualifiedNamespace` = `sb-ai.servicebus.windows.net` |
+      | Event Hubs | `<prefix>__fullyQualifiedNamespace` |
+      | Storage (blobs) | `<prefix>__blobServiceUri` or `<prefix>__accountName` |
+      | Cosmos DB | `<prefix>__accountEndpoint` |
+
+      For a user-assigned identity add `<prefix>__credential=managedidentity` and `<prefix>__clientId`.
+
+      Data roles: **Azure Service Bus Data Sender / Receiver / Owner**, **Storage Blob Data Reader / Contributor**, **Cosmos DB Built-in Data Contributor** (Cosmos data-plane RBAC, assigned with `az cosmosdb sql role assignment create`).

@@ -1,0 +1,126 @@
+id: aks
+order: 7
+domain: containers
+title: Azure Kubernetes Service
+summary: Troubleshooting pods, workload identity, probes
+questions:
+  - id: aks-crashloop
+    question: |-
+      After a deployment, the `rag-api-7d9f` pod is in `CrashLoopBackOff`. The container starts and crashes within a few seconds, so by the time you look, a new container is already starting.
+
+      Which command shows the output of the container that **just crashed**?
+    answers:
+      - id: a
+        text: "`kubectl logs rag-api-7d9f --previous`"
+        correct: true
+        why: |-
+          `--previous` (`-p`) returns the logs of the previous instance of the container, i.e. the one that crashed. That is usually where the stack trace or the configuration error lives.
+      - id: b
+        text: "`kubectl logs rag-api-7d9f --follow --tail=50`"
+        why: |-
+          `--follow` streams logs of the **current** container, which has only just started and may not have logged anything yet. The output of the crashed instance is not shown.
+      - id: c
+        text: "`kubectl describe node <node-name>`"
+        why: |-
+          This shows node state, capacity and pressure conditions. It does not show container output, and a CrashLoopBackOff is rarely a node issue.
+      - id: d
+        text: "`kubectl get events --all-namespaces`"
+        why: |-
+          Events say **that** the container is restarting (`Back-off restarting failed container`), but not **why**. The application's error is in the logs, not in events.
+    explanation: |-
+      Troubleshooting path for a failing pod:
+
+      ```bash
+      kubectl get pods                       # status: CrashLoopBackOff, ImagePullBackOff, Pending
+      kubectl describe pod rag-api-7d9f      # events, exit code, OOMKilled, probe failures
+      kubectl logs rag-api-7d9f --previous   # output of the crashed container
+      kubectl logs rag-api-7d9f -c sidecar   # a specific container in the pod
+      ```
+
+      Statuses to recognize:
+      - `CrashLoopBackOff`: the process exits; look at logs and the exit code.
+      - `ImagePullBackOff`: wrong image name/tag or no `AcrPull` permission.
+      - `Pending`: no node with enough resources, or an unbound PVC.
+      - `OOMKilled` (in `describe`): memory limit too low.
+
+      In Azure, the same logs land in Log Analytics in the `ContainerLogV2` table when Container Insights is enabled.
+  - id: aks-workload-identity
+    question: |-
+      A pod on AKS must read secrets from Key Vault **without any stored credentials**. You have already enabled the OIDC issuer and workload identity on the cluster, created a user-assigned managed identity with the Key Vault Secrets User role, and annotated the `rag-api` service account with the identity's client ID.
+
+      Which step is still missing for the token exchange to work?
+    answers:
+      - id: a
+        text: Create a Kubernetes secret with the identity's client secret
+        why: |-
+          Managed identities do not have client secrets you can use, and storing a secret contradicts the whole point of workload identity.
+      - id: b
+        text: Add a federated identity credential for the service account
+        correct: true
+        why: |-
+          The **federated identity credential** tells Entra ID to trust tokens issued by the cluster's OIDC issuer for the subject `system:serviceaccount:<namespace>:rag-api`. Without it, the token exchange is rejected.
+      - id: c
+        text: Assign the identity to the node pool's VM scale set as well
+        why: |-
+          That is the old pod-identity/kubelet approach. It gives the identity to every pod on the node, which breaks isolation and is not needed for workload identity.
+      - id: d
+        text: Grant the AKS cluster identity the Key Vault Administrator role
+        why: |-
+          The cluster identity is not the identity the pod uses, and Key Vault Administrator is far more than reading secrets. Least privilege is violated twice.
+    explanation: |-
+      **Microsoft Entra Workload ID** on AKS:
+
+      1. Enable `--enable-oidc-issuer --enable-workload-identity` on the cluster.
+      2. Create a user-assigned managed identity and grant it roles (e.g. Key Vault Secrets User).
+      3. Create a **federated credential**:
+         ```bash
+         az identity federated-credential create --name rag-api-fic \
+           --identity-name id-rag-api --resource-group rg-ai \
+           --issuer "$AKS_OIDC_ISSUER" \
+           --subject system:serviceaccount:default:rag-api
+         ```
+      4. Annotate the service account: `azure.workload.identity/client-id: <client-id>`.
+      5. Label the pod: `azure.workload.identity/use: "true"`.
+
+      In code, `DefaultAzureCredential` picks up the projected token through `WorkloadIdentityCredential`.
+  - id: aks-readiness-probe
+    question: |-
+      A model API on AKS needs about 40 seconds after start to load the model into memory. During a rolling update, users get HTTP 503 errors because traffic reaches new pods before they are ready, even though the process is already running.
+
+      What should you add to the container spec?
+    answers:
+      - id: a
+        text: "A `livenessProbe` on `/healthz` with `initialDelaySeconds: 5`"
+        why: |-
+          A liveness probe decides whether to **restart** a container. It does not control traffic, and a 5-second delay would kill a container that is still loading the model.
+      - id: b
+        text: Higher `resources.requests.cpu` so the model loads into memory faster
+        why: |-
+          More CPU might shorten loading slightly, but the pod still receives traffic the moment the process starts. The race condition remains.
+      - id: c
+        text: A `preStop` hook that sleeps for 40 seconds before shutdown
+        why: |-
+          `preStop` helps the **old** pods drain gracefully. It does nothing to stop traffic from reaching **new** pods that have not loaded the model yet.
+      - id: d
+        text: A `readinessProbe` on `/ready` that passes once the model is loaded
+        correct: true
+        why: |-
+          Until the readiness probe succeeds, the pod is not added to the Service endpoints, so it gets no traffic. A rolling update also waits for new pods to become ready before removing old ones.
+    explanation: |-
+      Three Kubernetes probes:
+
+      - **startupProbe**: for slow-starting apps; other probes wait until it succeeds.
+      - **readinessProbe**: whether the pod should receive traffic (Service endpoints).
+      - **livenessProbe**: whether the container should be restarted.
+
+      ```yaml
+      readinessProbe:
+        httpGet: { path: /ready, port: 8000 }
+        periodSeconds: 5
+      startupProbe:
+        httpGet: { path: /healthz, port: 8000 }
+        failureThreshold: 30
+        periodSeconds: 2
+      ```
+
+      Classic mistake: a liveness probe that starts too early restarts a slow-loading container forever, which ends in `CrashLoopBackOff`.

@@ -1,0 +1,119 @@
+id: cosmos-db
+order: 1
+domain: data
+title: Azure Cosmos DB for NoSQL
+summary: Partition keys, consistency levels, vector search
+questions:
+  - id: cosmos-partition-key
+    question: |-
+      You are building an IoT backend on **Azure Cosmos DB for NoSQL**. About 50,000 devices send a combined ~8,000 telemetry readings per second. Almost every query looks like this:
+
+      ```sql
+      SELECT * FROM c
+      WHERE c.deviceId = @deviceId
+        AND c.timestamp > @since
+      ```
+
+      Which path should you choose as the container's **partition key**?
+    answers:
+      - id: a
+        text: "`/timestamp`"
+        why: |-
+          All current writes share nearly the same timestamp, so at any given moment they land in the same partition. You get a textbook **hot partition** and throttling (HTTP 429) even though the container's total RU/s looks sufficient.
+      - id: b
+        text: "`/sensorType`"
+        why: |-
+          There are only a handful of sensor types. Low cardinality means few logical partitions, and a logical partition is capped at 20 GB, so you will hit that limit quickly. Queries by `deviceId` would still fan out.
+      - id: c
+        text: "`/id`"
+        why: |-
+          Writes would be perfectly distributed, but a query filtering by `deviceId` does not include the partition key. Every such query becomes cross-partition and pays RUs to scan all physical partitions.
+      - id: d
+        text: "`/deviceId`"
+        correct: true
+        why: |-
+          High cardinality (50,000 values) spreads writes evenly across physical partitions, and every typical query targets a single logical partition. That is exactly what you want: no hot partition and no cross-partition queries.
+    explanation: |-
+      A good Cosmos DB partition key satisfies two conditions at once:
+
+      1. **It spreads writes and storage** evenly (high cardinality, no "hot" values).
+      2. **It appears in the filter of your most frequent queries**, so they are single-partition queries.
+
+      Remember the limits: a logical partition holds at most **20 GB**, and a physical partition serves up to **10,000 RU/s**. You cannot change the partition key of an existing container; you must migrate the data to a new one (for example with the change feed). If a single key value could exceed 20 GB, consider **hierarchical partition keys** (e.g. `/tenantId` + `/deviceId`).
+  - id: cosmos-consistency
+    question: |-
+      An AI chat app stores conversation history in Cosmos DB with a single write region and several read regions. Requirement: **after a user sends a message, they must always see it in their own history**, while other users may see changes with a small delay. You want the lowest possible read latency and RU cost.
+
+      Which consistency level should you choose?
+    answers:
+      - id: a
+        text: Strong
+        why: |-
+          It meets the requirement, but with overkill. Every read must be confirmed by a quorum, which means higher latency and **twice the RU cost** of a read compared with weaker levels. You pay for a global guarantee you do not need.
+      - id: b
+        text: Bounded Staleness
+        why: |-
+          It guarantees reads lag by at most K versions or T seconds, but that can still mean the user does not see their own write. Reads also cost more RUs than with Session.
+      - id: c
+        text: Session
+        correct: true
+        why: |-
+          It provides **read-your-writes** and monotonic reads within a client session (via the session token), which is exactly what the scenario needs. Other sessions see data with a delay, which is acceptable. It is the account default and usually the best trade-off.
+      - id: d
+        text: Eventual
+        why: |-
+          The cheapest and fastest level, but it offers no ordering or read-your-writes guarantee. After a refresh the user might not see the message they just sent.
+    explanation: |-
+      The five consistency levels, from strongest: **Strong → Bounded Staleness → Session → Consistent Prefix → Eventual**.
+
+      - **Strong**: linearizability, quorum reads (2× RU), not available with multi-region writes.
+      - **Bounded Staleness**: lag bounded by K versions or T time.
+      - **Session** (default): read-your-writes and monotonic reads/writes within a session. The client passes a *session token*.
+      - **Consistent Prefix**: you never see writes out of order, but you may see stale data.
+      - **Eventual**: no ordering guarantee, lowest cost.
+
+      On the exam, the phrase "the user sees their own changes" almost always points to **Session**.
+  - id: cosmos-vector-search
+    question: |-
+      A Cosmos DB for NoSQL container stores documents with an `embedding` field (1536 dimensions, `float32`). The RAG query returns correct results, but it consumes thousands of RUs and is slow:
+
+      ```sql
+      SELECT TOP 5 c.id, c.text,
+             VectorDistance(c.embedding, @q) AS score
+      FROM c
+      ORDER BY VectorDistance(c.embedding, @q)
+      ```
+
+      What should you configure so that the query uses a vector index?
+    answers:
+      - id: a
+        text: Set the consistency level of the account to Strong
+        why: |-
+          Consistency has nothing to do with how the search is executed. Strong only raises the RU cost of reads; the query still scans every vector.
+      - id: b
+        text: Add a vector index (e.g. `diskANN`) to the indexing policy
+        correct: true
+        why: |-
+          Without an entry in `vectorIndexes`, `VectorDistance` computes the distance brute-force for every document. A `diskANN` (or `quantizedFlat`) index on `/embedding` enables approximate nearest-neighbor search at a fraction of the RUs.
+      - id: c
+        text: Change the container's partition key to the `/embedding` path
+        why: |-
+          A vector as a partition key makes no sense: every document would have a unique, huge key value, and similarity search does not filter by key equality anyway.
+      - id: d
+        text: Add the `/embedding/*` path to the index's `includedPaths`
+        why: |-
+          That builds a regular range index over all 1536 numbers of every document, which sharply increases write cost and does not speed up `VectorDistance`. The vector path should actually be **excluded** from `includedPaths`.
+    explanation: |-
+      Vector search in Cosmos DB for NoSQL needs two pieces of container configuration:
+
+      1. **Vector embedding policy**: path, `dataType`, `dimensions`, `distanceFunction` (`cosine`, `dotproduct`, `euclidean`).
+      2. **Vector index** in the indexing policy: `flat`, `quantizedFlat` or `diskANN`.
+
+      ```json
+      "indexingPolicy": {
+        "excludedPaths": [{ "path": "/embedding/*" }],
+        "vectorIndexes": [{ "path": "/embedding", "type": "diskANN" }]
+      }
+      ```
+
+      `flat` is exact but limited to 505 dimensions, so with 1536 dimensions you pick `quantizedFlat` or `diskANN`. Exclude the vector path from the regular index, because indexing every number separately is expensive and useless.

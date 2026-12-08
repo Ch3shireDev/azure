@@ -1,0 +1,169 @@
+id: log-analytics-kql
+order: 15
+domain: security
+title: Log Analytics + KQL
+summary: summarize and bin, joins across tables, container logs
+questions:
+  - id: kql-summarize-bin
+    question: |-
+      You need a chart of the number of **failed** requests in 5-minute buckets over the last hour, from the classic Application Insights `requests` table.
+
+      Which query is correct?
+    answers:
+      - id: a
+        text: |-
+          ```kusto
+          requests
+          | where timestamp > ago(1h) and success == false
+          | group by bin(timestamp, 5m) | count
+          ```
+        why: |-
+          KQL has no `group by` operator; grouping is done with `summarize ... by`. This query does not parse.
+      - id: b
+        text: |-
+          ```kusto
+          requests
+          | where timestamp > ago(5m) and success == false
+          | summarize count() by bin(timestamp, 1h)
+          ```
+        why: |-
+          The values are swapped: this looks at only the last 5 minutes and groups into 1-hour buckets, giving a single number instead of a time series.
+      - id: c
+        text: |-
+          ```kusto
+          requests
+          | summarize count() by bin(timestamp, 5m)
+          | where timestamp > ago(1h) and success == false
+          ```
+        why: |-
+          After `summarize`, only the grouping columns and aggregates remain, so `success` no longer exists. The query fails, and it would also aggregate the entire table first.
+      - id: d
+        text: |-
+          ```kusto
+          requests
+          | where timestamp > ago(1h) and success == false
+          | summarize count() by bin(timestamp, 5m)
+          ```
+        correct: true
+        why: |-
+          `where` filters to the last hour and failed requests, and `summarize ... by bin(timestamp, 5m)` groups rows into 5-minute buckets. That is the canonical time-series pattern in KQL.
+    explanation: |-
+      Key KQL operators:
+
+      - `where`: filter rows (put it as early as possible),
+      - `summarize agg() by col`: aggregate (`count()`, `avg()`, `percentile()`, `dcount()`),
+      - `bin(timestamp, 5m)`: round time down to buckets,
+      - `project` / `extend`: select / add columns,
+      - `top N by col`, `order by col desc`,
+      - `render timechart`: chart in the portal.
+
+      Table names: classic Application Insights uses `requests`, `dependencies`, `exceptions` with `timestamp`; a workspace-based resource queried from Log Analytics uses `AppRequests`, `AppDependencies`, `AppExceptions` with `TimeGenerated`.
+  - id: kql-join
+    question: |-
+      For each failed request in the last 24 hours, you want to see the request name together with the **type of exception** thrown during that request.
+
+      Which query is correct?
+    answers:
+      - id: a
+        text: |-
+          ```kusto
+          requests
+          | where timestamp > ago(24h) and success == false
+          | union exceptions
+          | project name, type
+          ```
+        why: |-
+          `union` stacks rows from both tables on top of each other; it does not pair them. You get request rows with an empty `type` and exception rows with an empty `name`.
+      - id: b
+        text: |-
+          ```kusto
+          requests
+          | where timestamp > ago(24h) and success == false
+          | join kind=inner (exceptions) on operation_Id
+          | project name, type
+          ```
+        correct: true
+        why: |-
+          Both tables share `operation_Id` (the trace ID). An inner join pairs each failed request with the exceptions from the same operation, and `project` keeps the two columns you need.
+      - id: c
+        text: |-
+          ```kusto
+          requests
+          | where timestamp > ago(24h) and success == false
+          | join kind=inner (exceptions) on $left.timestamp == $right.timestamp
+          | project name, type
+          ```
+        why: |-
+          The request and the exception almost never have exactly the same timestamp. The join returns nearly nothing, and any matches would be accidental.
+      - id: d
+        text: |-
+          ```kusto
+          requests
+          | where timestamp > ago(24h) and success == false
+          | lookup (exceptions) on itemId
+          | project name, type
+          ```
+        why: |-
+          `itemId` is a unique ID of each individual telemetry item. A request and an exception never share it, so the lookup finds no matching rows.
+    explanation: |-
+      Correlation in Application Insights is based on:
+      - `operation_Id`: the whole distributed trace,
+      - `operation_ParentId`: the parent item,
+      - `id` (in requests/dependencies): the item's own span ID.
+
+      Join kinds worth remembering: `innerunique` (**default**, deduplicates the left side), `inner`, `leftouter`, `leftanti` (rows without a match, e.g. requests without exceptions).
+
+      Performance tip: filter both sides **before** the join and put the smaller table on the left.
+  - id: kql-container-logs
+    question: |-
+      Container Insights on AKS is configured with the **ContainerLogV2** schema. You need the stderr logs from the last 30 minutes for pods whose names start with `rag-api` in the `prod` namespace.
+
+      Which query is correct?
+    answers:
+      - id: a
+        text: |-
+          ```kusto
+          ContainerLog
+          | where TimeGenerated > ago(30m) and LogEntrySource == "stderr"
+          | where Name startswith "rag-api"
+          ```
+        why: |-
+          `ContainerLog` is the legacy table. With the V2 schema enabled, new data goes to `ContainerLogV2`, and the legacy table has no pod name or namespace columns anyway.
+      - id: b
+        text: |-
+          ```kusto
+          ContainerLogV2
+          | where TimeGenerated > ago(30m) and LogSource == "stderr"
+          | where PodNamespace == "prod" and PodName contains "rag-api"
+          ```
+        why: |-
+          Very close, but `contains` matches anywhere in the name, so a pod like `old-rag-api-x` matches too. The requirement is the prefix, which is `startswith`.
+      - id: c
+        text: |-
+          ```kusto
+          ContainerLogV2
+          | where TimeGenerated > ago(30m) and LogSource == "stderr"
+          | where PodNamespace == "prod" and PodName startswith "rag-api"
+          ```
+        correct: true
+        why: |-
+          `ContainerLogV2` contains the `PodName`, `PodNamespace`, `ContainerName`, `LogSource` and `LogMessage` columns directly, so no join with inventory tables is needed. `startswith` matches the name prefix.
+      - id: d
+        text: |-
+          ```kusto
+          KubePodInventory
+          | where TimeGenerated > ago(30m) and Namespace == "prod"
+          | where Name startswith "rag-api" | project TimeGenerated, LogMessage
+          ```
+        why: |-
+          `KubePodInventory` holds pod state (phase, node, restarts), not container output. It has no `LogMessage` column.
+    explanation: |-
+      Container Insights tables:
+      - **ContainerLogV2**: stdout/stderr with `PodName`, `PodNamespace`, `ContainerName`, `LogSource`, `LogMessage` (can be dynamic JSON),
+      - **KubePodInventory**: pod state, restarts, node,
+      - **KubeEvents**: Kubernetes events,
+      - **Perf** / **InsightsMetrics**: CPU and memory metrics.
+
+      `ContainerLogV2` can use the cheaper **Basic logs** plan, which limits querying capabilities and retention in exchange for lower ingestion cost.
+
+      String operators: `has` (whole term, fast, uses the index), `contains` (substring, slower), `startswith`, `endswith`, `==` (exact, case-sensitive), `=~` (case-insensitive).

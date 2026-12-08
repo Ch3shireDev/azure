@@ -1,0 +1,116 @@
+id: container-registry
+order: 4
+domain: containers
+title: Azure Container Registry
+summary: ACR Tasks, AcrPull for AKS, SKUs
+questions:
+  - id: acr-build
+    question: |-
+      Your CI agent has the Azure CLI installed but **no Docker engine**. You need to build the image from the `Dockerfile` in the current directory and push it to the `contosoai` registry as `rag-api:1.4.0`.
+
+      Which command should you run?
+    answers:
+      - id: a
+        text: "`az acr import --name contosoai --source ./Dockerfile --image rag-api:1.4.0`"
+        why: |-
+          `az acr import` copies an **existing image** from another registry (Docker Hub, another ACR). It does not build anything from a Dockerfile.
+      - id: b
+        text: "`az acr build --registry contosoai --image rag-api:1.4.0 .`"
+        correct: true
+        why: |-
+          `az acr build` uploads the build context to ACR and runs a quick task that builds and pushes the image in Azure. No local Docker engine is required.
+      - id: c
+        text: "`az acr login --name contosoai && docker build -t rag-api:1.4.0 .`"
+        why: |-
+          `docker build` needs a local Docker engine, which the agent does not have. The tag also lacks the registry prefix and nothing pushes the image.
+      - id: d
+        text: "`az acr repository update --name contosoai --image rag-api:1.4.0`"
+        why: |-
+          `az acr repository update` changes attributes of an existing repository or image (e.g. write/delete locks). It neither builds nor pushes.
+    explanation: |-
+      **ACR Tasks** build images in Azure:
+
+      - `az acr build`: quick task, one-off build of the current context (also from a Git URL).
+      - `az acr task create`: an automated task triggered by a commit, a base image update or a schedule.
+      - `az acr run`: run a multi-step task defined in YAML.
+
+      ```bash
+      az acr build --registry contosoai --image rag-api:1.4.0 .
+      ```
+
+      A tag like `1.4.0` can be overwritten by a later push. For fully reproducible deployments, reference an image by **digest**: `contosoai.azurecr.io/rag-api@sha256:...`.
+  - id: acr-aks-pull
+    question: |-
+      Pods on an AKS cluster fail with `ImagePullBackOff` when pulling from the private registry `contosoai.azurecr.io`. You want to fix it **without storing any credentials** in the cluster and with the least privilege.
+
+      What should you do?
+    answers:
+      - id: a
+        text: Enable the ACR admin user and create an `imagePullSecret` with it
+        why: |-
+          It works, but the admin user is a shared credential with full push/pull rights, and you end up storing it as a Kubernetes secret. Microsoft explicitly recommends against it for production.
+      - id: b
+        text: Grant the cluster's kubelet identity the `AcrPush` role on the ACR
+        why: |-
+          The identity is right, but the role is too broad. `AcrPush` also allows pushing images, which violates least privilege. Pulling only needs `AcrPull`.
+      - id: c
+        text: Run `az aks update --attach-acr`, granting `AcrPull` to kubelet
+        correct: true
+        why: |-
+          `--attach-acr` assigns the `AcrPull` role on the registry to the cluster's kubelet managed identity. Nodes authenticate with Entra ID, no secret is stored, and permissions are limited to pulling.
+      - id: d
+        text: Enable anonymous pull access on the registry for all clients
+        why: |-
+          No credentials needed indeed, but now anyone on the internet can pull your images. That is a data exposure, not a fix.
+    explanation: |-
+      Integrating AKS with ACR:
+
+      ```bash
+      az aks update -n aks-ai -g rg-ai --attach-acr contosoai
+      ```
+
+      This assigns **AcrPull** to the **kubelet identity** (the managed identity of the node pools). ACR roles worth knowing:
+
+      - `AcrPull`: pull only,
+      - `AcrPush`: push and pull,
+      - `AcrDelete`: delete images,
+      - `Owner`/`Contributor`: management plane, too broad for workloads.
+
+      The same rule applies to App Service and Container Apps: give the app's managed identity `AcrPull` instead of using the admin user.
+  - id: acr-sku
+    question: |-
+      Your company runs AI inference APIs in West Europe and East US. You need the container registry to:
+
+      - replicate images to both regions so nodes pull from a nearby endpoint,
+      - be reachable only through **private endpoints**.
+
+      Which ACR service tier is the minimum that meets both requirements?
+    answers:
+      - id: a
+        text: Basic
+        why: |-
+          Basic is the entry-level tier for development with low storage and throughput. It supports neither geo-replication nor private endpoints.
+      - id: b
+        text: Standard
+        why: |-
+          Standard increases storage and throughput, but geo-replication and Private Link are still unavailable. It is a common choice for single-region production.
+      - id: c
+        text: Premium
+        correct: true
+        why: |-
+          Only Premium offers **geo-replication**, **private endpoints** (Private Link), customer-managed keys and the highest throughput. Both requirements point to it.
+      - id: d
+        text: Any tier, after enabling replication on each regional ACR
+        why: |-
+          There is no "replication switch" on lower tiers. Running separate registries per region means manual syncing, two endpoints and no shared management.
+    explanation: |-
+      ACR tiers at a glance:
+
+      | Feature | Basic | Standard | Premium |
+      |---|---|---|---|
+      | Storage / throughput | low | medium | high |
+      | Geo-replication | ✗ | ✗ | ✓ |
+      | Private endpoints | ✗ | ✗ | ✓ |
+      | Customer-managed keys | ✗ | ✗ | ✓ |
+
+      Keywords on the exam: "geo-replication", "private endpoint", "Private Link", "content trust" → **Premium**.

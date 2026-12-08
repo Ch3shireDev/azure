@@ -1,0 +1,112 @@
+id: app-service
+order: 5
+domain: containers
+title: Azure App Service
+summary: Custom containers, Key Vault references, deployment slots
+questions:
+  - id: appservice-websites-port
+    question: |-
+      You deploy a custom Linux container to Azure App Service. The FastAPI app inside listens on port **5000**. The container starts, but App Service reports that it did not respond to HTTP pings and keeps restarting it.
+
+      What should you do?
+    answers:
+      - id: a
+        text: Add `EXPOSE 5000` to the Dockerfile and redeploy the image
+        why: |-
+          `EXPOSE` is only metadata for the image. App Service does not use it to choose the port, so the ping still goes to 80/8080 and fails.
+      - id: b
+        text: Set `PORT=5000` and enable "Always On" in the configuration
+        why: |-
+          `PORT` is just an environment variable your app could read; App Service does not route by it for custom containers. "Always On" prevents idling, not port mismatches.
+      - id: c
+        text: Open port 5000 in the network security group of the app
+        why: |-
+          App Service (without VNet integration) has no NSG you configure for inbound traffic. The problem is internal port mapping, not a network firewall.
+      - id: d
+        text: Add the app setting `WEBSITES_PORT` with the value `5000`
+        correct: true
+        why: |-
+          App Service assumes a custom container listens on port 80 or 8080. `WEBSITES_PORT` tells the front end which port to forward traffic to, so the health ping reaches the app.
+    explanation: |-
+      Custom containers on App Service:
+
+      - App Service tries ports **80** and **8080** by default.
+      - For any other port, set the **`WEBSITES_PORT`** app setting.
+      - All app settings are injected into the container as **environment variables**.
+      - Pulling from ACR: give the app's managed identity `AcrPull` and set `acrUseManagedIdentityCreds`.
+
+      ```bash
+      az webapp config appsettings set -g rg-ai -n rag-web \
+        --settings WEBSITES_PORT=5000
+      ```
+  - id: appservice-keyvault-reference
+    question: |-
+      A web app on App Service needs a database password stored as the `DbPassword` secret in the `kv-ai` key vault. The code must read it like any other environment variable, and the secret must not appear in the app configuration.
+
+      Which configuration should you use? (The app's system-assigned identity already has the **Key Vault Secrets User** role.)
+    answers:
+      - id: a
+        text: |-
+          App setting `DB_PASSWORD` = `https://kv-ai.vault.azure.net/secrets/DbPassword?api-version=7.4`
+        why: |-
+          A plain URI is just a string, even with an `api-version`. App Service does not resolve it, so the application receives the URL instead of the password.
+      - id: b
+        text: |-
+          App setting `DB_PASSWORD` = `@Microsoft.KeyVault(SecretUri=https://kv-ai.vault.azure.net/secrets/DbPassword/)`
+        correct: true
+        why: |-
+          This is the **Key Vault reference** syntax. App Service resolves it with the app's managed identity and injects the secret value as an environment variable. The value never appears in the configuration.
+      - id: c
+        text: |-
+          App setting `DB_PASSWORD` = `@Microsoft.KeyVault(VaultUri=https://kv-ai.vault.azure.net;Identity=DbPassword)`
+        why: |-
+          The alternative syntax is `VaultName=...;SecretName=...` (optionally `SecretVersion`). There is no `VaultUri` parameter, and `Identity` does not name a secret, so the reference fails to resolve.
+      - id: d
+        text: |-
+          Connection string `DB_PASSWORD` = `{{secret:https://kv-ai.vault.azure.net/DbPassword}}`
+        why: |-
+          This placeholder syntax does not exist in App Service. The value would be passed literally as text.
+    explanation: |-
+      Key Vault references in App Service and Azure Functions:
+
+      ```text
+      @Microsoft.KeyVault(SecretUri=https://kv-ai.vault.azure.net/secrets/DbPassword/)
+      @Microsoft.KeyVault(VaultName=kv-ai;SecretName=DbPassword)
+      ```
+
+      Requirements:
+      - a managed identity on the app (system- or user-assigned via `keyVaultReferenceIdentity`),
+      - the **Key Vault Secrets User** role (RBAC) or a `get` access policy,
+      - network access to the vault.
+
+      Without a version in the URI, App Service picks up a rotated secret automatically (refresh within 24 hours, or immediately after a config change).
+  - id: appservice-slot-setting
+    question: |-
+      You use a `staging` deployment slot for a web app. The `staging` slot must connect to a test database and production to the production database. After a **swap**, production ended up connected to the test database.
+
+      How do you prevent this?
+    answers:
+      - id: a
+        text: Use separate App Service plans for the staging and production slots
+        why: |-
+          Slots always belong to the same App Service plan as the app; you cannot put them in a different plan. And the plan has nothing to do with which settings move during a swap.
+      - id: b
+        text: Mark the connection string as a slot setting in each slot
+        correct: true
+        why: |-
+          A **slot setting** (sticky setting) stays with the slot during a swap. Each slot keeps its own connection string, while code and non-sticky settings move.
+      - id: c
+        text: Disable auto swap and perform a manual swap with preview instead
+        why: |-
+          Swap with preview lets you validate before finishing the swap, but non-sticky settings still move with the swap. The root cause stays unfixed.
+      - id: d
+        text: Store the connection string in `appsettings.json` inside the image
+        why: |-
+          The file travels with the code, so after a swap production runs the same file as staging did. That is the same problem, just harder to see.
+    explanation: |-
+      During a swap:
+
+      - **Moves**: the code/image, general settings and app settings **not** marked as slot settings.
+      - **Stays**: settings marked as *deployment slot setting*, custom domains, TLS bindings, scale settings, WebJobs schedulers.
+
+      Swap sequence: App Service applies the target slot's sticky settings to the source slot, warms up the instances (`applicationInitialization` or a ping to `/`), then switches routing. That gives you a swap without downtime. Slots require the **Standard** tier or higher.

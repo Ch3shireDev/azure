@@ -1,0 +1,129 @@
+id: postgresql-pgvector
+order: 2
+domain: data
+title: Azure Database for PostgreSQL + pgvector
+summary: Distance operators, HNSW vs IVFFlat, enabling extensions
+questions:
+  - id: pg-cosine-operator
+    question: |-
+      On Azure Database for PostgreSQL Flexible Server you have this table:
+
+      ```sql
+      CREATE TABLE docs (
+        id bigserial PRIMARY KEY,
+        content text,
+        embedding vector(1536)
+      );
+      ```
+
+      The embedding model recommends comparing vectors by **cosine distance**. Which index and query combination returns the 5 nearest documents and actually uses the index?
+    answers:
+      - id: a
+        text: |-
+          Index `USING hnsw (embedding vector_l2_ops)`, query `ORDER BY embedding <=> $1 LIMIT 5`
+        why: |-
+          `<=>` is cosine distance, but the index was built for L2. The planner will not use an index with a different operator class, so you get a sequential scan.
+      - id: b
+        text: |-
+          Index `USING hnsw (embedding vector_cosine_ops)`, query `ORDER BY embedding <=> $1 LIMIT 5`
+        correct: true
+        why: |-
+          The `vector_cosine_ops` operator class matches the `<=>` operator. The planner can use the HNSW index for approximate search and return the 5 nearest vectors.
+      - id: c
+        text: |-
+          Index `USING hnsw (embedding vector_cosine_ops)`, query `ORDER BY embedding <-> $1 LIMIT 5`
+        why: |-
+          `<->` is Euclidean (L2) distance. The cosine index does not support it, so the query does a full scan, and results are ranked by a different metric than the one recommended.
+      - id: d
+        text: |-
+          Index `USING btree (embedding)`, query `ORDER BY embedding <=> $1 LIMIT 5`
+        why: |-
+          A B-tree orders scalar values and does not support nearest-neighbor search. For vectors, pgvector only offers `hnsw` and `ivfflat` indexes.
+    explanation: |-
+      pgvector operators:
+
+      | Operator | Metric | Index operator class |
+      |---|---|---|
+      | `<->` | L2 (Euclidean) distance | `vector_l2_ops` |
+      | `<=>` | cosine distance | `vector_cosine_ops` |
+      | `<#>` | **negative** inner product | `vector_ip_ops` |
+
+      The index is used only when the operator in `ORDER BY` matches the index operator class and the query has a `LIMIT`. Exam trap: `<#>` returns the inner product **negated**, so that ascending sort yields the most similar rows first.
+  - id: pg-hnsw-vs-ivfflat
+    question: |-
+      You start with an **empty** embeddings table that will receive new documents all day long. You need high search recall without periodically rebuilding the index. Slower index builds and higher memory usage are acceptable.
+
+      Which pgvector index should you choose?
+    answers:
+      - id: a
+        text: "`ivfflat` with `lists = 100`, created right away on the empty table"
+        why: |-
+          IVFFlat computes list centroids from the data present at build time. On an empty table the centroids are meaningless and recall will be terrible until you rebuild the index.
+      - id: b
+        text: "`ivfflat` created after loading data and rebuilt every night"
+        why: |-
+          That works, but it violates the "no periodic rebuilds" requirement. Rows added after the build go into existing lists, so recall degrades over time.
+      - id: c
+        text: "No index at all, because an exact scan always gives the best recall"
+        why: |-
+          Recall would be 100%, but every query is a full table scan computing a distance for each row. With a growing table that does not scale at all.
+      - id: d
+        text: "`hnsw` created right away, tuned with `m` and `ef_construction`"
+        correct: true
+        why: |-
+          HNSW is a graph built incrementally: you can create it on an empty table and new rows are inserted into the graph as they arrive. It offers a better speed/recall trade-off than IVFFlat at the cost of build time and memory.
+    explanation: |-
+      **HNSW** (Hierarchical Navigable Small World):
+      - can be created on an empty table, inserts are incremental,
+      - better speed-to-recall ratio,
+      - slower build and more memory,
+      - parameters: `m` (connections), `ef_construction` (build), `hnsw.ef_search` (query).
+
+      **IVFFlat**:
+      - splits vectors into `lists` clusters derived from **existing data**,
+      - faster, lighter build,
+      - needs data before creation and a rebuild when the data distribution shifts,
+      - query parameter: `ivfflat.probes`.
+
+      Rule of thumb: `lists ≈ rows / 1000` (up to 1M rows), `probes ≈ sqrt(lists)`.
+  - id: pg-enable-extension
+    question: |-
+      On a new **Azure Database for PostgreSQL Flexible Server** you run:
+
+      ```sql
+      CREATE EXTENSION vector;
+      ```
+
+      and get an error saying the extension is not allowed. What must you do first?
+    answers:
+      - id: a
+        text: Add `VECTOR` to the `azure.extensions` server parameter
+        correct: true
+        why: |-
+          Flexible Server only lets you create extensions that are on an allowlist. Adding `VECTOR` to the `azure.extensions` parameter (portal, `az postgres flexible-server parameter set` or Bicep) unlocks `CREATE EXTENSION vector`.
+      - id: b
+        text: Rename the extension and run `CREATE EXTENSION pgvector`
+        why: |-
+          The project is called pgvector, but the PostgreSQL extension itself is named `vector`. A command using `pgvector` simply will not find such an extension.
+      - id: c
+        text: Install the pgvector package on the server over SSH with `apt`
+        why: |-
+          Flexible Server is PaaS with no OS access. There is no SSH or `apt`, and pgvector is already installed; it only needs to be allowed.
+      - id: d
+        text: Move the server to the Memory Optimized tier and restart it
+        why: |-
+          pgvector availability does not depend on the compute tier. Burstable, General Purpose and Memory Optimized all support the same extension; it just has to be allowlisted.
+    explanation: |-
+      Enabling an extension on Flexible Server is a two-step process:
+
+      ```bash
+      az postgres flexible-server parameter set \
+        --resource-group rg-ai --server-name pg-ai \
+        --name azure.extensions --value VECTOR
+      ```
+
+      ```sql
+      CREATE EXTENSION IF NOT EXISTS vector;
+      ```
+
+      Some extensions (e.g. `pg_cron`, `pg_stat_statements`) also need an entry in `shared_preload_libraries` and a server restart. pgvector does not. Also worth remembering: the built-in **PgBouncer** on Flexible Server listens on port **6432**, while PostgreSQL itself uses **5432**.

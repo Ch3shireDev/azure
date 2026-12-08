@@ -1,0 +1,119 @@
+id: app-insights-otel
+order: 14
+domain: security
+title: Application Insights + OpenTelemetry
+summary: Azure Monitor OpenTelemetry Distro, distributed tracing, sampling
+questions:
+  - id: ai-otel-distro
+    question: |-
+      You want to send requests, dependencies, logs and exceptions from a FastAPI app to Application Insights with **minimal code**, using OpenTelemetry. The `APPLICATIONINSIGHTS_CONNECTION_STRING` environment variable is set.
+
+      Which approach is recommended?
+    answers:
+      - id: a
+        text: Install `azure-monitor-opentelemetry` and call `configure_azure_monitor()` at startup
+        correct: true
+        why: |-
+          The **Azure Monitor OpenTelemetry Distro** configures the tracer, meter and logger providers plus exporters and popular instrumentations (FastAPI, requests, psycopg...) in one call. It reads the connection string from the environment.
+      - id: b
+        text: Install `applicationinsights` and create a `TelemetryClient` with the instrumentation key
+        why: |-
+          That is the legacy Application Insights SDK for Python, which is retired. Instrumentation keys are also being phased out in favor of connection strings.
+      - id: c
+        text: Install `opentelemetry-sdk` and export to the console, then ship logs with an agent
+        why: |-
+          You would build a custom pipeline yourself, and console output does not become correlated requests and dependencies in Application Insights.
+      - id: d
+        text: Enable "Application Insights" in the portal; no code changes are needed for Python
+        why: |-
+          Codeless auto-instrumentation exists for some runtimes (e.g. .NET and Java on App Service), but for a Python app in a container the expected answer is the OpenTelemetry Distro in code.
+    explanation: |-
+      ```python
+      from azure.monitor.opentelemetry import configure_azure_monitor
+      from opentelemetry import trace
+
+      configure_azure_monitor()  # reads APPLICATIONINSIGHTS_CONNECTION_STRING
+      tracer = trace.get_tracer(__name__)
+
+      with tracer.start_as_current_span("generate-embeddings") as span:
+          span.set_attribute("doc.count", 42)
+      ```
+
+      Mapping of OpenTelemetry to Application Insights tables:
+      - server span → `requests`,
+      - client span → `dependencies`,
+      - logs → `traces`, exceptions → `exceptions`,
+      - metrics → `customMetrics` / `performanceCounters`.
+
+      Use the **connection string**, not the instrumentation key alone.
+  - id: ai-distributed-tracing
+    question: |-
+      A frontend (App Service) calls a backend (Container Apps) over HTTP. Both are instrumented and send telemetry to the same Application Insights resource. In the transaction search, however, the frontend request and the backend request show up as **two unrelated operations** with different `operation_Id` values.
+
+      What is the most likely cause?
+    answers:
+      - id: a
+        text: The two apps use different sampling percentages
+        why: |-
+          Sampling can drop parts of traces, but it does not change trace IDs. Items that are kept still share the same `operation_Id`.
+      - id: b
+        text: The backend runs in a different Azure region than the frontend app
+        why: |-
+          Region has no effect on correlation. Trace context travels in HTTP headers regardless of where the services run.
+      - id: c
+        text: The `traceparent` header is not propagated on the outgoing call
+        correct: true
+        why: |-
+          Correlation relies on the **W3C Trace Context** header `traceparent`. If the frontend's HTTP client is not instrumented (or a proxy strips headers), the backend starts a new trace with a new `operation_Id`.
+      - id: d
+        text: The backend logs with `print()` instead of `logging`
+        why: |-
+          That affects whether logs are collected, but the backend's request telemetry would still have its own trace ID. The broken link is between the two requests.
+    explanation: |-
+      **Distributed tracing** with W3C Trace Context:
+
+      ```text
+      traceparent: 00-<trace-id 32 hex>-<parent-span-id 16 hex>-01
+      ```
+
+      - `trace-id` → `operation_Id` in Application Insights,
+      - `parent-span-id` → `operation_ParentId` of the downstream request.
+
+      For it to work, the outgoing call must be instrumented (e.g. `requests`/`httpx` instrumentation in the Distro) and the receiving side must extract the header (FastAPI instrumentation). For messaging (Service Bus, Event Grid), context travels in message properties (`Diagnostic-Id` / `traceparent`).
+  - id: ai-sampling
+    question: |-
+      An API produces so much telemetry that the Application Insights bill has become a problem. You want to cut the volume by about 90% while keeping **complete, correlated traces** for the requests that are kept, and statistically correct request counts in charts.
+
+      What should you configure?
+    answers:
+      - id: a
+        text: A daily cap on the Log Analytics workspace at 10% of today's volume
+        why: |-
+          A daily cap stops ingesting **everything** once reached, so for the rest of the day you have no data at all. It is a cost emergency brake, not a sampling strategy.
+      - id: b
+        text: Disable dependency collection and keep only request telemetry
+        why: |-
+          You lose the dependency spans, which are the most useful part of traces for diagnosing slow calls. The volume drops, but the traces are no longer complete.
+      - id: c
+        text: Fixed-rate sampling in the Distro with `sampling_ratio=0.1`
+        correct: true
+        why: |-
+          The sampling decision is based on the trace ID, so all spans of a kept trace are kept together. Application Insights stores the sampling rate (`itemCount`) and scales counts in charts.
+      - id: d
+        text: A Log Analytics transformation that drops 90% of rows at random
+        why: |-
+          Dropping rows randomly per table breaks traces apart (a request without its dependencies) and does not record the sampling rate, so counts in charts are wrong.
+    explanation: |-
+      Sampling options:
+
+      - **Fixed-rate** (Distro: `sampling_ratio`, or env `OTEL_TRACES_SAMPLER_ARG`): a fixed percentage, decision per trace ID.
+      - **Rate-limited** (available in newer Distro versions): caps the number of traces per second.
+      - **Ingestion sampling**: configured on the resource; data is dropped on arrival, after you have already paid for network egress.
+
+      Correctly sampled telemetry carries `itemCount`, so use `sum(itemCount)` instead of `count()` in KQL to get real totals:
+
+      ```kusto
+      requests
+      | where timestamp > ago(1h)
+      | summarize RequestCount = sum(itemCount) by bin(timestamp, 5m)
+      ```

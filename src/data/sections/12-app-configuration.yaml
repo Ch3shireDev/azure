@@ -1,0 +1,117 @@
+id: app-configuration
+order: 12
+domain: security
+title: Azure App Configuration
+summary: Labels, feature flags, sentinel key refresh
+questions:
+  - id: appconfig-labels
+    question: |-
+      You keep settings for the `dev`, `test` and `prod` environments in one App Configuration store. The key `RagApi:ChunkSize` has a different value in each environment. Each environment should load its own value with fallback to a shared default.
+
+      What is the recommended way to model this?
+    answers:
+      - id: a
+        text: Use separate keys such as `prod:RagApi:ChunkSize`, `test:RagApi:ChunkSize`
+        why: |-
+          It works, but every environment needs its own key names and code must know the prefixes. App Configuration has a dedicated dimension for this exact purpose.
+      - id: b
+        text: Store all values as one JSON object in a single key named `RagApi`
+        why: |-
+          You lose per-key granularity, history and change tracking per setting, and the environment problem is still unsolved.
+      - id: c
+        text: Use one key with labels `dev`, `test`, `prod`, and load by label filter
+        correct: true
+        why: |-
+          **Labels** create variants of the same key. The app loads keys with no label (defaults) first, then keys with its environment label, which override them.
+      - id: d
+        text: Create a separate App Configuration store for every key namespace
+        why: |-
+          Separate stores per namespace solve nothing about environments and multiply costs and identities. (Separate stores per **environment** can make sense, but that is a different choice.)
+    explanation: |-
+      In App Configuration a setting is identified by **key + label**. Typical usage:
+
+      ```python
+      from azure.appconfiguration.provider import load, SettingSelector
+
+      config = load(
+          endpoint=endpoint, credential=DefaultAzureCredential(),
+          selects=[
+              SettingSelector(key_filter="RagApi:*"),                   # no label = default
+              SettingSelector(key_filter="RagApi:*", label_filter="prod"),  # overrides
+          ],
+      )
+      ```
+
+      Later selectors win. Other things worth knowing:
+      - **Key Vault references**: the setting points to a secret; the client resolves it with its own identity.
+      - **Snapshots**: an immutable set of settings for safe deployments.
+  - id: appconfig-feature-flag
+    question: |-
+      You want to enable a new reranking model for **10% of users**, with each user consistently in or out of the group across sessions. You use App Configuration and the Feature Management library.
+
+      How should you configure the feature flag?
+    answers:
+      - id: a
+        text: A flag in the "on" state, read randomly with 10% probability per request
+        why: |-
+          Random per-request evaluation means the same user flips between models on every request. The requirement is a consistent assignment per user.
+      - id: b
+        text: A key `Features:Reranker` = `0.1`, compared with `random()` in code
+        why: |-
+          You reinvent feature flags badly: no targeting, no consistency per user, and no feature management UI or telemetry.
+      - id: c
+        text: A flag with the targeting filter set to `DefaultRolloutPercentage = 10`
+        correct: true
+        why: |-
+          The **targeting filter** assigns users deterministically based on a hash of the user ID, so a given user always gets the same result. You can also add specific users or groups with their own percentages.
+      - id: d
+        text: A flag with the time window filter covering 10% of each day
+        why: |-
+          The time window filter enables a flag between two dates/times. That is a scheduled rollout for everyone, not a percentage of users.
+    explanation: |-
+      Feature flags in App Configuration are stored under the `.appconfig.featureflag/` prefix and consumed by the Feature Management libraries.
+
+      Built-in filters:
+      - **Targeting**: users, groups, percentage rollout (deterministic per user),
+      - **Time window**: enabled between `Start` and `End`,
+      - **Percentage** (legacy): random per evaluation, not consistent per user.
+
+      **Variant feature flags** extend this with variants (e.g. different model names) for A/B tests, combined with telemetry in Application Insights.
+  - id: appconfig-sentinel
+    question: |-
+      A running app loads about 40 settings from App Configuration. When an administrator changes several related settings, the app sometimes picks up **some** of the new values before the rest, which leaves it in an inconsistent state for a while. It also generates a lot of requests to the store.
+
+      What should you do?
+    answers:
+      - id: a
+        text: Monitor a single sentinel key and reload everything when it changes
+        correct: true
+        why: |-
+          The app watches only the **sentinel key**. The admin updates all settings first and the sentinel last. The change triggers a reload of all settings at once, which gives consistency and far fewer requests.
+      - id: b
+        text: Monitor all 40 keys individually with a 1-second refresh interval
+        why: |-
+          That maximizes requests (and throttling risk), and settings are still refreshed one by one, so the inconsistency window remains.
+      - id: c
+        text: Restart the app after each change to force a full configuration reload
+        why: |-
+          A restart gives consistency, but at the cost of downtime or a rolling restart on every change. Dynamic configuration exists to avoid exactly that.
+      - id: d
+        text: Disable caching in the provider so every read goes to the store
+        why: |-
+          Every configuration read becomes a network call: huge request volume, latency and throttling. Consistency across related keys is still not guaranteed.
+    explanation: |-
+      **Sentinel key** pattern:
+
+      1. The app registers a refresh on one key, e.g. `Sentinel` (in .NET: `Register("Sentinel", refreshAll: true)`).
+      2. The admin changes the settings, then changes `Sentinel` last.
+      3. On the next refresh interval (default 30 seconds), the provider sees the change and reloads **everything**.
+
+      ```python
+      config = load(endpoint=endpoint, credential=cred,
+                    refresh_on=[WatchKey("Sentinel")], refresh_interval=60)
+      # e.g. in middleware
+      config.refresh()
+      ```
+
+      An alternative to polling: subscribe to App Configuration events via **Event Grid** (`KeyValueModified`) and trigger a refresh on demand.

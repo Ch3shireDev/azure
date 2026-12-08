@@ -1,0 +1,122 @@
+id: event-grid
+order: 9
+domain: integration
+title: Azure Event Grid
+summary: System topics and filters, webhook validation, retries and dead-lettering
+questions:
+  - id: eg-blob-filter
+    question: |-
+      Every time a **PDF** file is uploaded to the `documents` container of the `stdocs` storage account, a function should generate embeddings for it. Other files and other containers must be ignored.
+
+      What should you configure?
+    answers:
+      - id: a
+        text: |-
+          A subscription on the storage system topic for `BlobCreated`, with `subjectBeginsWith=/blobServices/default/containers/documents/` and `subjectEndsWith=.pdf`
+        correct: true
+        why: |-
+          Storage events are published through a **system topic**. Filtering by event type plus subject prefix and suffix delivers only new PDFs from the `documents` container, so the function is not invoked for anything else.
+      - id: b
+        text: |-
+          A custom topic `documents-topic`, with the storage account configured to publish `BlobCreated` events to it via the account's diagnostic settings
+        why: |-
+          Storage does not publish events to custom topics, and diagnostic settings send logs and metrics, not Event Grid events. Azure services use system topics for that.
+      - id: c
+        text: |-
+          An event subscription on the storage system topic for all event types, with the function itself checking the container name and the file extension in code
+        why: |-
+          It works, but the function runs (and costs) for every blob deletion and every non-PDF file. Event Grid filters exist exactly to avoid that.
+      - id: d
+        text: |-
+          An event subscription on the storage system topic for `BlobCreated`, with the advanced filter `data.contentType StringContains .pdf` applied to every event
+        why: |-
+          `contentType` holds a MIME type like `application/pdf`, not the extension, and the filter ignores the container entirely. PDFs from other containers would trigger the function too.
+    explanation: |-
+      Event Grid building blocks:
+
+      - **Topic**: where events are published. **System topic** = events from Azure services (Storage, Key Vault, Resource Groups...); **custom topic** = your own events.
+      - **Event subscription**: where to deliver (Function, webhook, Service Bus, Storage Queue, Event Hubs) and which events.
+
+      Filters:
+      - **event types**: e.g. `Microsoft.Storage.BlobCreated`,
+      - **subject**: `subjectBeginsWith` / `subjectEndsWith`,
+      - **advanced filters**: on `data.*` fields, operators like `StringContains`, `NumberGreaterThan`, `StringIn`.
+
+      A blob event subject looks like this: `/blobServices/default/containers/documents/blobs/report.pdf`.
+  - id: eg-webhook-validation
+    question: |-
+      You try to create an Event Grid subscription that delivers events to your own ASP.NET Core API endpoint (a webhook). Creating the subscription fails with a message that endpoint validation failed. The endpoint returns `200 OK` for every POST.
+
+      What must the endpoint do?
+    answers:
+      - id: a
+        text: Return a `401` with a `WWW-Authenticate` header naming Event Grid
+        why: |-
+          Event Grid does not perform an authentication challenge like this. An error response simply means the validation failed.
+      - id: b
+        text: Add the Event Grid service tag to the API's CORS allowed origins
+        why: |-
+          CORS is enforced by browsers, not by server-to-server calls. Event Grid ignores CORS headers on POST, so this changes nothing.
+      - id: c
+        text: Expose a `/health` endpoint that Event Grid pings before delivery
+        why: |-
+          Event Grid does not look for a health endpoint. It validates by sending a validation event to the subscription URL itself.
+      - id: d
+        text: Echo the `validationCode` from the `SubscriptionValidationEvent`
+        correct: true
+        why: |-
+          Event Grid proves you own the endpoint with a handshake. In the Event Grid schema, it sends a `SubscriptionValidationEvent`, and the endpoint must echo `validationCode` as `validationResponse` in the response body.
+    explanation: |-
+      Webhook endpoint validation:
+
+      **Event Grid schema**: the first POST contains:
+      ```json
+      [{
+        "eventType": "Microsoft.EventGrid.SubscriptionValidationEvent",
+        "data": { "validationCode": "512d38b6-...", "validationUrl": "https://..." }
+      }]
+      ```
+      Response: `{ "validationResponse": "512d38b6-..." }`. Alternatively, open `validationUrl` manually (GET) within 10 minutes.
+
+      **CloudEvents 1.0 schema**: an HTTP `OPTIONS` request with the `WebHook-Request-Origin` header; the response must include `WebHook-Allowed-Origin`.
+
+      Azure Functions with an Event Grid trigger, Service Bus and Storage Queue destinations handle validation for you.
+  - id: eg-dead-letter
+    question: |-
+      The webhook receiving Event Grid events was unavailable for 2 days. After it came back, it turned out that events from that period **were permanently lost**. You want to be able to recover undelivered events in the future.
+
+      What should you configure on the event subscription?
+    answers:
+      - id: a
+        text: Increase `maxDeliveryAttempts` to the maximum value of 30
+        why: |-
+          30 is already the default. Retries also stop when the event's TTL (`eventTimeToLiveInMinutes`, default 1440 minutes = 24 hours) expires, so after 2 days the event is dropped anyway.
+      - id: b
+        text: Configure dead-lettering to a blob container in a storage account
+        correct: true
+        why: |-
+          When retries are exhausted or the TTL expires, Event Grid writes the event to the dead-letter blob container. You can inspect and replay those events later instead of losing them.
+      - id: c
+        text: Switch delivery to batching with `maxEventsPerBatch` set to 100
+        why: |-
+          Batching improves throughput for a working endpoint. It does not extend retention or keep events when the endpoint is down.
+      - id: d
+        text: Enable the automatic dead-letter queue on the Event Grid topic
+        why: |-
+          Event Grid has no built-in DLQ like Service Bus. Dead-lettering must be explicitly configured per subscription and requires a storage account.
+    explanation: |-
+      Event Grid delivery (push):
+
+      - retry with exponential backoff,
+      - `maxDeliveryAttempts`: 1–30 (default **30**),
+      - `eventTimeToLiveInMinutes`: 1–1440 (default **1440** = 24 h),
+      - some errors (e.g. 400, 413) are not retried at all.
+
+      **Dead-lettering** is disabled by default. You set it per subscription to a **blob container** (needs a storage account, optionally accessed with a managed identity):
+
+      ```bash
+      az eventgrid event-subscription create ... \
+        --deadletter-endpoint /subscriptions/.../storageAccounts/stdlq/blobServices/default/containers/deadletter
+      ```
+
+      If you need full queuing semantics (consumer pulls at its own pace), route events to Service Bus or a Storage Queue, or use pull delivery on Event Grid namespace topics.

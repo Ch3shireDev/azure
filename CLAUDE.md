@@ -1,0 +1,38 @@
+# AI-200 Quiz
+
+Mobile-first PWA with exam-style practice questions for **Microsoft Azure AI-200** (the owner sits the exam on February 2). Deployed to GitHub Pages.
+
+## Stack
+
+- Vite 8 + React 19 + TypeScript 7 (React Compiler via `@rolldown/plugin-babel`)
+- **Bootstrap 5.3** for all styling; dark mode = Bootstrap color modes (`data-bs-theme`) synced to `prefers-color-scheme` (`src/lib/theme.ts` + inline script in `index.html`). Custom CSS in `src/index.css` only for what Bootstrap lacks (option states, markdown, highlight.js token colors).
+- `react-markdown` + `remark-gfm` + `rehype-highlight` for question/answer/explanation text. Registered languages live in `src/components/Markdown.tsx`; KQL grammar is hand-written in `src/lib/kusto.ts`.
+- `vite-plugin-pwa` (autoUpdate service worker, manifest in `vite.config.ts`).
+- Vitest + Testing Library (jsdom).
+- Hash routing (`#/quiz/<id>`, `#/review/<id>`, `#/mix`), no router library. Progress in `localStorage`.
+
+## Commands
+
+```bash
+npm run dev      # dev server (served under the base path)
+npm test         # vitest run
+npm run lint     # oxlint
+npm run build    # tsc -b && vite build
+```
+
+Base path defaults to `/azure-ai-200-exam-preparation/`; override with `BASE_PATH`. CI (`.github/workflows/deploy.yml`) runs lint + tests + build on every push/PR and deploys `master` to GitHub Pages (repo setting: Pages → Source: GitHub Actions).
+
+## Quiz content (`src/data/sections/*.yaml`)
+
+- **Everything in English**: UI, questions, explanations. (The owner chats in Polish; the app is English.)
+- 15 sections = the 15 services from the AI-200 study plan, grouped into 4 domains (`src/lib/domains.ts`, weights from the official study guide). One file per section, `order` 1–15.
+- Each section: exactly **3 questions**; each question: **4 answers, exactly one `correct: true`**, every answer has a `why` (why it is right/wrong), plus a broader `explanation`. All fields are Markdown.
+- Quote plain YAML scalars that contain `: ` or start with a backtick; prefer `|-` blocks for anything long.
+- Answer order is shuffled at runtime (`src/lib/shuffle.ts`); the YAML order is only used in review mode.
+- **Length-bias rule**: the correct answer must not be noticeably longer than the distractors. `src/data/sections.test.ts` enforces: correct/mean-distractor length ≤ 1.3, correct is strictly longest in ≤ 35% of questions (and strictly shortest in ≤ 35%), and correct ids are spread across a–d. Write distractors that are plausible and of similar length.
+- Facts must be verifiable against Microsoft Learn; avoid asserting defaults you are not sure of.
+
+## Conventions
+
+- Unofficial project: keep the footer disclaimer ("not affiliated with Microsoft"). The Azure logo is used on purpose at the owner's request (`public/logo.svg`, icons generated from `public/favicon.svg` with ImageMagick).
+- Tone of UI feedback strings is dry/sarcastic, on purpose.

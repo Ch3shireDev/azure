@@ -1,0 +1,147 @@
+id: functions
+order: 10
+domain: integration
+title: Azure Functions
+summary: Python v2 model, hosting plans, Cosmos DB trigger
+questions:
+  - id: func-python-v2
+    question: |-
+      You write a Python function using the **v2 programming model**. It must run for every message in the Service Bus queue `orders`. The `ServiceBusConnection__fullyQualifiedNamespace` app setting is configured for identity-based access.
+
+      Which code is correct?
+    answers:
+      - id: a
+        text: |-
+          ```python
+          @app.service_bus_queue_trigger(arg_name="msg",
+              queue_name="orders", connection="ServiceBusConnection")
+          def handle(msg: func.ServiceBusMessage): ...
+          ```
+        correct: true
+        why: |-
+          In the v2 model, triggers are decorators on `func.FunctionApp`. `connection` is the **prefix of the app setting name**, so the runtime finds `ServiceBusConnection__fullyQualifiedNamespace` and uses the managed identity.
+      - id: b
+        text: |-
+          ```python
+          @app.service_bus_queue_trigger(arg_name="msg",
+              queue_name="orders", connection="sb-ai.servicebus.windows.net")
+          def handle(msg: func.ServiceBusMessage): ...
+          ```
+        why: |-
+          `connection` is not a namespace address or a connection string. It is the name (prefix) of an app setting, so the runtime looks for a setting called `sb-ai.servicebus.windows.net` and fails.
+      - id: c
+        text: |-
+          ```python
+          @app.queue_trigger(arg_name="msg",
+              queue_name="orders", connection="ServiceBusConnection")
+          def handle(msg: func.QueueMessage): ...
+          ```
+        why: |-
+          `queue_trigger` is for **Azure Storage queues**, not Service Bus. It would look for a storage account configuration under that prefix.
+      - id: d
+        text: |-
+          ```python
+          @app.route(route="orders", trigger="servicebus",
+              connection="ServiceBusConnection")
+          def handle(req: func.HttpRequest): ...
+          ```
+        why: |-
+          `@app.route` defines an **HTTP** trigger. It has no `trigger` parameter for switching to Service Bus; this function would only answer HTTP requests.
+    explanation: |-
+      Python v2 programming model:
+      - everything lives in `function_app.py` (or blueprints), with **no** `function.json`,
+      - `app = func.FunctionApp()`, triggers and bindings are decorators,
+      - one trigger per function, any number of input/output bindings.
+
+      ```python
+      import azure.functions as func
+      app = func.FunctionApp()
+
+      @app.service_bus_queue_trigger(arg_name="msg", queue_name="orders",
+                                     connection="ServiceBusConnection")
+      @app.cosmos_db_output(arg_name="out", database_name="shop",
+                            container_name="orders", connection="CosmosConnection")
+      def handle(msg: func.ServiceBusMessage, out: func.Out[func.Document]):
+          out.set(func.Document.from_json(msg.get_body().decode()))
+      ```
+
+      Identity-based connections: `<prefix>__fullyQualifiedNamespace` for Service Bus, `<prefix>__accountEndpoint` for Cosmos DB, plus an RBAC role (e.g. Azure Service Bus Data Receiver).
+  - id: func-hosting-plan
+    question: |-
+      You need to host Python functions that process AI jobs. Requirements:
+
+      - scale to zero and pay only for execution when idle,
+      - **VNet integration** to reach a database over a private endpoint,
+      - fast scale-out under load spikes.
+
+      Which hosting plan is the best fit?
+    answers:
+      - id: a
+        text: Consumption plan (Linux)
+        why: |-
+          The legacy Linux Consumption plan scales to zero but does not support VNet integration. Microsoft now steers new serverless workloads to Flex Consumption.
+      - id: b
+        text: Flex Consumption plan
+        correct: true
+        why: |-
+          Flex Consumption combines serverless billing and scale to zero with **VNet integration**, fast per-function scaling and optional always-ready instances. It meets all three requirements.
+      - id: c
+        text: Premium plan (Elastic Premium)
+        why: |-
+          Premium has VNet integration and fast scaling, but always keeps at least one warm instance billed around the clock. It does not scale to zero.
+      - id: d
+        text: Dedicated (App Service) plan
+        why: |-
+          You pay for the App Service plan whether functions run or not, and scaling is manual or autoscale-rule based, not event-driven. No scale to zero.
+    explanation: |-
+      Azure Functions hosting plans:
+
+      | Plan | Scale to zero | VNet | Notes |
+      |---|---|---|---|
+      | **Flex Consumption** | ✓ | ✓ | recommended serverless option, Linux, always-ready instances optional |
+      | Consumption | ✓ | ✗ | legacy |
+      | Premium (EP) | ✗ | ✓ | warm instances, no cold start |
+      | Dedicated | ✗ | ✓ | runs on an App Service plan |
+      | Container Apps | ✓ | ✓ | functions as containers |
+
+      Keywords: "VNet + scale to zero" → **Flex Consumption**; "no cold start, long-running" → **Premium**.
+  - id: func-cosmos-trigger
+    question: |-
+      You add a Cosmos DB trigger function that should react to every new or changed document in the `chats` container (for example, to refresh embeddings). After deployment the function never runs, and the logs say that the **lease container** could not be found.
+
+      What is the cleanest fix?
+    answers:
+      - id: a
+        text: Set `create_lease_container_if_not_exists=True` on the trigger
+        correct: true
+        why: |-
+          The Cosmos DB trigger is built on the change feed processor, which stores its progress (leases) in a separate container. This option creates the `leases` container automatically on first run.
+      - id: b
+        text: Enable the analytical store on the monitored `chats` container
+        why: |-
+          The analytical store feeds Synapse Link analytics. The trigger reads the transactional change feed and needs a lease container, not the analytical store.
+      - id: c
+        text: Change the trigger to read from the `chats` container directly
+        why: |-
+          The trigger already monitors `chats`. What is missing is a second container where the trigger stores its leases (checkpoints), and that is what the error is about.
+      - id: d
+        text: Switch the account's consistency level to Strong for the change feed
+        why: |-
+          The change feed works with every consistency level. The error is about missing infrastructure (leases), not about read guarantees.
+    explanation: |-
+      Cosmos DB **change feed**:
+      - an ordered log of inserts and updates per partition key range,
+      - deletes are not included in "latest version" mode (use soft-delete with TTL instead),
+      - consumed via the change feed processor or the Azure Functions trigger.
+
+      The **lease container** stores a checkpoint for each partition key range and distributes ranges across function instances. Without it, there is no state and no scaling.
+
+      ```python
+      @app.cosmos_db_trigger(arg_name="docs", database_name="ai",
+                             container_name="chats", connection="CosmosConnection",
+                             lease_container_name="leases",
+                             create_lease_container_if_not_exists=True)
+      def on_change(docs: func.DocumentList): ...
+      ```
+
+      Several independent functions can read the same change feed as long as each one uses its own lease container (or its own lease prefix in a shared one).

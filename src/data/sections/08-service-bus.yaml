@@ -1,0 +1,115 @@
+id: service-bus
+order: 8
+domain: integration
+title: Azure Service Bus
+summary: Queues vs topics, peek-lock and DLQ, sessions
+questions:
+  - id: sb-topic-filters
+    question: |-
+      An order service publishes `OrderPlaced` messages. Three independent systems need them:
+
+      - billing needs **every** message,
+      - shipping needs every message,
+      - a fraud service needs only orders with `amount > 10000`.
+
+      Each system processes at its own pace. What should you use?
+    answers:
+      - id: a
+        text: One queue shared by all three systems as competing consumers
+        why: |-
+          Competing consumers on one queue each receive a **different** subset of messages. Billing would see only about a third of the orders.
+      - id: b
+        text: Three queues, with the publisher sending a copy to each queue
+        why: |-
+          It works, but the publisher now knows every consumer and the filtering logic. Adding a fourth system means changing the publisher. Topics exist to remove that coupling.
+      - id: c
+        text: A topic with three subscriptions, one using a SQL filter on `amount`
+        correct: true
+        why: |-
+          Every subscription gets its own copy of each message that matches its filter. Billing and shipping use the default rule (all messages), and fraud uses a SQL filter on the `amount` application property.
+      - id: d
+        text: A topic with one subscription that all three systems read from
+        why: |-
+          One subscription behaves like a queue: its consumers compete for messages. You are back to each system seeing only a fraction of the orders.
+    explanation: |-
+      **Queue**: point-to-point, competing consumers, each message processed once.
+      **Topic + subscriptions**: publish/subscribe, each subscription is a virtual queue with its own copy.
+
+      Subscription filters:
+      - **SQL filter**: `amount > 10000 AND region = 'EU'` (on application/system properties),
+      - **Correlation filter**: equality on properties like `Subject`, `CorrelationId`; faster than SQL,
+      - **True filter**: default rule `$Default`, everything passes.
+
+      Filters work on message **properties**, not on the body, so the publisher must set `amount` as an application property. Topics require the **Standard** tier or higher.
+  - id: sb-peek-lock
+    question: |-
+      A consumer receives a message from a Service Bus queue in **peek-lock** mode. While processing, the consumer process crashes, so it never calls `complete_message`.
+
+      What happens to the message?
+    answers:
+      - id: a
+        text: It is deleted, because receiving it already removed it from the queue
+        why: |-
+          That describes **receive-and-delete** mode. In peek-lock, receiving only locks the message; it is removed only after an explicit completion.
+      - id: b
+        text: It goes straight to the dead-letter queue after the first failure
+        why: |-
+          A single failure does not dead-letter a message. Only after exceeding `MaxDeliveryCount` (default 10) or an explicit `dead_letter_message` call does it land in the DLQ.
+      - id: c
+        text: It stays locked to that consumer until an administrator releases it
+        why: |-
+          Locks are not permanent. They have a lock duration (default 30 seconds, max 5 minutes) and expire automatically without any administrator action.
+      - id: d
+        text: It reappears after the lock expires, with a higher delivery count
+        correct: true
+        why: |-
+          When the lock expires, the message is available to other consumers again and `DeliveryCount` increases. After `MaxDeliveryCount` attempts it is moved to the dead-letter queue.
+    explanation: |-
+      **Peek-lock** (default, at-least-once):
+      1. Receive → the message is locked for the lock duration.
+      2. Success → `complete` (removes it).
+      3. Error → `abandon` (available again right away), `dead_letter` (to the DLQ), `defer` (set aside).
+      4. No response → the lock expires, the message returns, `DeliveryCount++`.
+
+      **Receive-and-delete** (at-most-once): the message disappears on receipt; a consumer crash loses it.
+
+      The DLQ is a sub-queue: `<queue>/$deadletterqueue`. Messages land there when `MaxDeliveryCount` is exceeded, when the TTL expires (if dead-lettering on expiration is enabled) or when a filter evaluation fails. Because delivery is at-least-once, the handler should be **idempotent**.
+  - id: sb-sessions
+    question: |-
+      Order status messages (`Created`, `Paid`, `Shipped`) are sent to a Service Bus queue processed by many consumer instances. Messages for **the same order** must be processed in order and by only one consumer at a time. Messages for different orders can be processed in parallel.
+
+      What should you configure?
+    answers:
+      - id: a
+        text: Enable duplicate detection and set `MessageId` to the order ID
+        why: |-
+          Duplicate detection drops messages with a repeated `MessageId` within a time window. With the order ID as `MessageId`, you would actually **lose** the `Paid` and `Shipped` messages.
+      - id: b
+        text: Enable sessions on the queue and set `SessionId` to the order ID
+        correct: true
+        why: |-
+          With sessions, a consumer locks a whole session and receives its messages in FIFO order. Different sessions go to different consumers, so you get ordering per order and parallelism across orders.
+      - id: c
+        text: Enable partitioning and set `PartitionKey` to the order ID
+        why: |-
+          Partitioning distributes messages across brokers for throughput. It does not lock a group of messages to one consumer, so two consumers can still handle the same order at once.
+      - id: d
+        text: Scale down to a single consumer instance with prefetch count set to 1
+        why: |-
+          It guarantees order, but kills parallelism for **all** orders. The requirement explicitly allows parallel processing across different orders.
+    explanation: |-
+      **Message sessions** = FIFO plus exclusive processing within a group of related messages:
+
+      ```python
+      sender.send_messages(ServiceBusMessage(body, session_id=order_id))
+
+      with client.get_queue_receiver("orders", session_id=NEXT_AVAILABLE_SESSION) as r:
+          for msg in r:
+              ...
+              r.complete_message(msg)
+      ```
+
+      Sessions must be enabled when the queue or subscription is **created** (`requiresSession`). Other Service Bus features worth knowing:
+      - **Duplicate detection**: drops repeated `MessageId` within a window (e.g. 10 minutes).
+      - **Scheduled messages**: `scheduled_enqueue_time_utc`.
+      - **TTL** and dead-lettering on expiration.

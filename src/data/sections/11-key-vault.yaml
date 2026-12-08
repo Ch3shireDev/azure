@@ -1,0 +1,118 @@
+id: key-vault
+order: 11
+domain: security
+title: Azure Key Vault
+summary: RBAC roles, soft delete and purge protection, versions
+questions:
+  - id: kv-rbac-role
+    question: |-
+      A Container App reads two secrets from a key vault that uses the **Azure RBAC** permission model. It must not be able to create, modify or delete secrets, nor manage the vault itself.
+
+      Which role should you assign to the app's managed identity, scoped to the vault?
+    answers:
+      - id: a
+        text: Key Vault Contributor
+        why: |-
+          Key Vault Contributor manages the vault as a resource (management plane): networking, properties, access policies. It grants **no** data-plane access to secrets, and it is too broad anyway.
+      - id: b
+        text: Key Vault Secrets Officer
+        why: |-
+          Secrets Officer can create, update and delete secrets. That is far more than reading, so least privilege is violated.
+      - id: c
+        text: Reader
+        why: |-
+          Reader sees the vault's metadata in the management plane, but cannot read secret values. The app would get a 403 when retrieving a secret.
+      - id: d
+        text: Key Vault Secrets User
+        correct: true
+        why: |-
+          Secrets User allows reading secret values (`get`, `list` of secret contents) on the data plane and nothing else. It is exactly the least-privilege role for an application consuming secrets.
+    explanation: |-
+      Key Vault has two planes:
+
+      - **Management plane** (ARM): creating the vault, network rules, settings. Roles: Owner, Contributor, **Key Vault Contributor**.
+      - **Data plane**: secrets, keys, certificates. With the RBAC model, use the data roles:
+
+      | Role | Permissions |
+      |---|---|
+      | Key Vault Administrator | everything on the data plane |
+      | Key Vault Secrets Officer | manage secrets |
+      | **Key Vault Secrets User** | read secret values |
+      | Key Vault Crypto User | crypto operations with keys |
+      | Key Vault Reader | metadata, no values |
+
+      You can scope a role to a single secret, but Microsoft recommends one vault per application per environment and vault-level assignments.
+  - id: kv-purge-protection
+    question: |-
+      Security requires that a deleted secret can be recovered for **90 days** and that **no one, not even a subscription owner**, can permanently delete it before that period ends.
+
+      What should you configure on the key vault?
+    answers:
+      - id: a
+        text: Soft delete with 90-day retention and purge protection enabled
+        correct: true
+        why: |-
+          Soft delete keeps deleted objects for the retention period (7–90 days), and **purge protection** blocks permanent deletion (purge) until the period ends, for everyone. Together they satisfy both requirements.
+      - id: b
+        text: Soft delete with 90-day retention and a delete lock on the vault
+        why: |-
+          A resource lock protects the **vault resource**, not the secrets inside it. Anyone with the right data-plane role can still purge a soft-deleted secret.
+      - id: c
+        text: Daily backups of all secrets to a storage account with immutability
+        why: |-
+          Backups help with restore, but do not stop anyone from purging the secret in the vault. The requirement concerns the vault itself.
+      - id: d
+        text: An Azure Policy that denies the `Microsoft.KeyVault/vaults/delete` action
+        why: |-
+          This blocks deleting the whole vault through ARM, but secret purge is a data-plane operation that this policy does not cover.
+    explanation: |-
+      **Soft delete** is enabled by default on every new vault and cannot be turned off. Retention is 7–90 days (default 90) and is set when the vault is created.
+
+      **Purge protection**:
+      - optional, but **irreversible** once enabled,
+      - during the retention period, nobody can purge deleted objects or the vault,
+      - required by some services (e.g. customer-managed keys for Storage or SQL).
+
+      ```bash
+      az keyvault update -n kv-ai -g rg-ai --enable-purge-protection true
+      az keyvault secret recover --vault-name kv-ai --name DbPassword
+      ```
+
+      Remember: a deleted vault with purge protection keeps its name reserved, so you cannot create a new vault with the same name until retention ends.
+  - id: kv-versions
+    question: |-
+      You rotate the `openai-key` secret every 30 days by adding a new version. The application must always use the **current** version without code changes or redeployments.
+
+      How should the application reference the secret?
+    answers:
+      - id: a
+        text: With a URI that includes the version ID from the last rotation
+        why: |-
+          A versioned URI is pinned to one specific version. After rotation, the app keeps reading the old key until someone updates the URI.
+      - id: b
+        text: With a new secret name for each rotation, e.g. `openai-key-2026-12`
+        why: |-
+          Every rotation then requires changing the app's configuration, which breaks the requirement. Versions exist so the name can stay stable.
+      - id: c
+        text: By copying the value into an app setting during each deployment
+        why: |-
+          The value would be frozen until the next deployment, and it would appear in plain text in the configuration. That defeats the purpose of Key Vault.
+      - id: d
+        text: With a versionless URI like `.../secrets/openai-key`
+        correct: true
+        why: |-
+          A URI without a version always returns the **latest enabled** version. After rotation, the app gets the new value on the next fetch (or cache refresh), with no configuration changes.
+    explanation: |-
+      Every change to a secret creates a **new version** with its own ID:
+
+      ```text
+      https://kv-ai.vault.azure.net/secrets/openai-key                    # latest version
+      https://kv-ai.vault.azure.net/secrets/openai-key/7f3c1a...           # pinned version
+      ```
+
+      Version-related features:
+      - `exp` (expiration) and `nbf` (not before) attributes,
+      - **rotation policy** (for keys) and Event Grid events such as `SecretNearExpiry`, which can trigger an automatic rotation function,
+      - the ability to disable an old version without deleting it.
+
+      App Service and Functions Key Vault references without a version pick up new versions automatically (within 24 hours).

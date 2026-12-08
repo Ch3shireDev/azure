@@ -1,0 +1,117 @@
+id: container-apps
+order: 6
+domain: containers
+title: Azure Container Apps
+summary: KEDA scaling, revisions and traffic splitting, secrets
+questions:
+  - id: aca-scale-to-zero
+    question: |-
+      A container app processes messages from the Service Bus queue `embeddings`. When the queue is empty, the app should run **zero replicas** (no cost); when messages arrive, it should scale out to at most 20 replicas.
+
+      How should you configure scaling?
+    answers:
+      - id: a
+        text: A CPU scale rule at 70% utilization, with min replicas 0 and max 20
+        why: |-
+          CPU and memory rules cannot scale to zero: with no running replica there is no CPU metric to read. Container Apps needs at least one replica for such rules.
+      - id: b
+        text: A custom `azure-servicebus` KEDA rule, with min replicas 0 and max 20
+        correct: true
+        why: |-
+          The KEDA Service Bus scaler reads the queue length (`messageCount`) without a running replica, so it can wake the app from zero and scale it out as the backlog grows.
+      - id: c
+        text: An HTTP scale rule with concurrency 10, with min replicas 0 and max 20
+        why: |-
+          The HTTP rule counts incoming HTTP requests. A Service Bus consumer receives no HTTP traffic, so the app would never wake up.
+      - id: d
+        text: A Dapr pub/sub component with min replicas 1 and max 20
+        why: |-
+          Dapr provides the messaging abstraction, not scaling. With min replicas 1, the app also never scales to zero, which breaks the cost requirement.
+    explanation: |-
+      Container Apps scaling is built on **KEDA**:
+
+      - **HTTP** and **TCP** rules: concurrent requests/connections; can scale to zero.
+      - **Custom** rules (KEDA scalers: Service Bus, Event Hubs, Redis, Kafka...): can scale to zero.
+      - **CPU / memory**: cannot scale to zero.
+
+      ```bash
+      az containerapp update -n embedder -g rg-ai \
+        --min-replicas 0 --max-replicas 20 \
+        --scale-rule-name sb-queue --scale-rule-type azure-servicebus \
+        --scale-rule-metadata queueName=embeddings namespace=sb-ai messageCount=5 \
+        --scale-rule-identity system
+      ```
+
+      Scaling to zero means a cold start when the first message arrives.
+  - id: aca-traffic-split
+    question: |-
+      You want to release a new version of a model API in Container Apps and send **10% of traffic** to it, with the remaining 90% going to the current version, so you can compare metrics before a full rollout.
+
+      What do you need?
+    answers:
+      - id: a
+        text: Single revision mode and a deployment with `--revision-suffix v2`
+        why: |-
+          In single revision mode, a new revision replaces the old one once it is ready. You cannot keep two active revisions, so you cannot split traffic.
+      - id: b
+        text: Two separate container apps behind an Azure Front Door route
+        why: |-
+          Technically possible, but it duplicates configuration and infrastructure. Container Apps supports traffic splitting between revisions natively, which is the expected answer.
+      - id: c
+        text: Multiple revision mode and traffic weights `v1=90`, `v2=10`
+        correct: true
+        why: |-
+          In multiple revision mode, several revisions can be active at once, and ingress splits traffic by the weights you assign. That is the native blue/green and canary mechanism.
+      - id: d
+        text: A Dapr service invocation policy routing 10% of calls to v2
+        why: |-
+          Dapr service invocation handles service-to-service calls, but has no percentage traffic splitting for ingress. External clients would not be affected.
+    explanation: |-
+      **Revisions** are immutable snapshots of a container app. A new revision is created by a change in the *revision-scope* section (image, env vars, scaling), not by a change in the *application-scope* section (ingress, secrets).
+
+      ```bash
+      az containerapp revision set-mode -n rag-api -g rg-ai --mode multiple
+      az containerapp ingress traffic set -n rag-api -g rg-ai \
+        --revision-weight rag-api--v1=90 rag-api--v2=10
+      ```
+
+      **Labels** (e.g. `blue`, `green`) give a revision a stable URL, independent of its weight, which is handy for testing before you shift traffic.
+  - id: aca-secrets
+    question: |-
+      A container app needs an API key stored as the `openai-key` secret in Azure Key Vault. The app reads the key from the `OPENAI_API_KEY` environment variable. The app has a managed identity with the **Key Vault Secrets User** role.
+
+      Which configuration is correct?
+    answers:
+      - id: a
+        text: |-
+          Secret `openai-key` = `keyvaultref:<secret URI>,identityref:system`; env `OPENAI_API_KEY=secretref:openai-key`
+        correct: true
+        why: |-
+          The container app secret references Key Vault and is resolved with the managed identity. The environment variable then points to that secret with `secretref:`, so the value never appears in plain text.
+      - id: b
+        text: |-
+          Secret `openai-key` = `keyvaultref:<secret URI>,identityref:system`; env `OPENAI_API_KEY=openai-key`
+        why: |-
+          Without the `secretref:` prefix the environment variable gets the literal string `openai-key`, not the secret value.
+      - id: c
+        text: |-
+          No container app secret; env `OPENAI_API_KEY=@Microsoft.KeyVault(SecretUri=<secret URI>)`
+        why: |-
+          That is App Service's Key Vault reference syntax. Container Apps does not resolve it, so the app receives the literal text.
+      - id: d
+        text: |-
+          Secret `openai-key` = the API key value pasted in as plain text; env `OPENAI_API_KEY=secretref:openai-key`
+        why: |-
+          It works technically, but the key is no longer in Key Vault: no central rotation, no audit, and the requirement to use the vault is broken.
+    explanation: |-
+      Secrets in Container Apps live at the **application** level and are referenced by containers:
+
+      ```bash
+      az containerapp secret set -n rag-api -g rg-ai \
+        --secrets "openai-key=keyvaultref:https://kv-ai.vault.azure.net/secrets/openai-key,identityref:system"
+
+      az containerapp update -n rag-api -g rg-ai \
+        --set-env-vars "OPENAI_API_KEY=secretref:openai-key"
+      ```
+
+      Changing a secret does **not** create a new revision. To make running replicas pick up a new value, restart the revision or deploy a new one.

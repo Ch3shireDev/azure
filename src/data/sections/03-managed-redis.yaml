@@ -1,0 +1,125 @@
+id: managed-redis
+order: 3
+domain: data
+title: Azure Managed Redis
+summary: Cache-aside, eviction policies, Pub/Sub vs Streams
+questions:
+  - id: redis-cache-aside
+    question: |-
+      A product API reads data from Azure Database for PostgreSQL, and you want to offload the database with **Azure Managed Redis** using the **cache-aside** pattern. Which implementation follows the pattern and does not leave stale data in the cache forever?
+    answers:
+      - id: a
+        text: |-
+          Read from cache; on a miss, read from the database and write to cache with no TTL. On update, write only to the database and leave the cache as is.
+        why: |-
+          No TTL and no invalidation means that after a database change, the cache serves stale data indefinitely, until the key happens to be evicted.
+      - id: b
+        text: |-
+          Always read from the database and copy the result to cache. On update, write to cache first and then to the database in the background.
+        why: |-
+          Always reading from the database offloads nothing. Writing to the database in the background is the write-behind pattern, which also risks data loss on failure.
+      - id: c
+        text: |-
+          Read only from cache, which loads the whole database at startup. On update, write only to cache and sync the database once an hour.
+        why: |-
+          This treats Redis as the primary data store with periodic sync. It is not cache-aside, and the one-hour window risks lost updates and inconsistency.
+      - id: d
+        text: |-
+          Read from cache; on a miss, read from the database and write to cache with a TTL. On update, write to the database and delete the cache key.
+        correct: true
+        why: |-
+          This is textbook cache-aside: the application manages the cache itself, data is loaded lazily on first read, the TTL bounds the lifetime of entries, and invalidation on write removes stale data.
+    explanation: |-
+      **Cache-aside** (lazy loading) is the most common caching pattern on Azure:
+
+      ```python
+      def get_product(pid: str):
+          cached = r.get(f"product:{pid}")
+          if cached:
+              return json.loads(cached)
+          row = db.fetch_product(pid)
+          r.set(f"product:{pid}", json.dumps(row), ex=300)  # 5 min TTL
+          return row
+
+      def update_product(pid: str, data: dict):
+          db.update_product(pid, data)
+          r.delete(f"product:{pid}")  # invalidate
+      ```
+
+      Two safeguards against stale data: a **TTL** (upper bound on an entry's life) and **invalidation** on write. Deleting the key is safer than overwriting it, because it avoids races between concurrent writers.
+  - id: redis-eviction
+    question: |-
+      An Azure Managed Redis instance is used **purely as a cache**. The application writes some keys without a TTL. When memory fills up, writes fail with `OOM command not allowed when used memory > 'maxmemory'`. The eviction policy is `volatile-lru`.
+
+      Which policy should you set so that Redis always makes room for new data?
+    answers:
+      - id: a
+        text: "`noeviction`"
+        why: |-
+          `noeviction` never removes anything and rejects writes with an error when memory is full. That is exactly the symptom you want to get rid of, only worse.
+      - id: b
+        text: "`volatile-ttl`"
+        why: |-
+          `volatile-*` policies only consider keys that have a TTL. Keys without a TTL still occupy memory and cannot be evicted, so the OOM error comes back.
+      - id: c
+        text: "`allkeys-lru`"
+        correct: true
+        why: |-
+          `allkeys-lru` can evict any key, picking the least recently used ones. For a pure cache this is the standard choice: Redis always frees memory, and the data actually in use stays.
+      - id: d
+        text: "`volatile-lfu`"
+        why: |-
+          Switching the algorithm from LRU to LFU does not help, because only keys with a TTL are still candidates. Keys without a TTL remain untouchable.
+    explanation: |-
+      Eviction policies (`maxmemory-policy`):
+
+      - `noeviction`: write error when out of memory.
+      - `allkeys-lru` / `allkeys-lfu` / `allkeys-random`: evict any key.
+      - `volatile-lru` / `volatile-lfu` / `volatile-random` / `volatile-ttl`: evict **only keys with a TTL**.
+
+      The `volatile-` prefix is the most common trap: if keys have no TTL, eviction has nothing to remove. For Redis used purely as a cache, pick `allkeys-lru` (or `allkeys-lfu`). For Redis mixing cache with durable data, set TTLs on the cache keys and stay with `volatile-*`.
+  - id: redis-streams
+    question: |-
+      Several worker instances must process embedding-generation jobs published by an API. Requirements:
+
+      - a job must not be lost when a worker is temporarily offline,
+      - each job goes to **exactly one** worker in the group,
+      - a worker acknowledges completion, and unacknowledged jobs can be taken over.
+
+      Which Redis feature should you use?
+    answers:
+      - id: a
+        text: Streams with a consumer group (`XREADGROUP` + `XACK`)
+        correct: true
+        why: |-
+          Streams are persistent, a consumer group splits entries across consumers, `XACK` confirms processing, and the pending entries list (PEL) with `XCLAIM`/`XAUTOCLAIM` lets you reclaim jobs after a worker failure.
+      - id: b
+        text: Pub/Sub with one channel that every worker subscribes to
+        why: |-
+          Pub/Sub is fire-and-forget: only currently connected subscribers get a message, and **all** of them get it. An offline worker loses messages, and every job would be processed multiple times.
+      - id: c
+        text: A list with `LPUSH`, read by each worker using `BRPOP`
+        why: |-
+          A list gives a single-consumer queue, but `BRPOP` removes the item at read time. If a worker crashes mid-job, the job is lost, with no acknowledgment or reclaim mechanism.
+      - id: d
+        text: Keyspace notifications on keys with the `job:` prefix
+        why: |-
+          Keyspace notifications are delivered over Pub/Sub, so they inherit its flaws: no persistence, no acknowledgments, and delivery to every subscriber.
+    explanation: |-
+      **Pub/Sub** vs **Streams** is a frequent question:
+
+      | | Pub/Sub | Streams |
+      |---|---|---|
+      | Persistence | none | yes (in-memory log) |
+      | Offline consumer | loses the message | reads it later |
+      | Work splitting | everyone gets everything | consumer groups |
+      | Acknowledgments | none | `XACK`, PEL, `XAUTOCLAIM` |
+
+      ```text
+      XADD jobs * docId 42
+      XGROUP CREATE jobs embedders $ MKSTREAM
+      XREADGROUP GROUP embedders worker-1 COUNT 10 BLOCK 5000 STREAMS jobs >
+      XACK jobs embedders 1700000000000-0
+      ```
+
+      If you need guaranteed delivery, a DLQ and transactions, the exam answer is more likely **Service Bus** than Redis.
