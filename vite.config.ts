@@ -5,7 +5,7 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 // GitHub Pages serves the project under /<repo-name>/. Override with BASE_PATH.
-const base = process.env.BASE_PATH ?? '/azure-ai-200-exam-preparation/'
+const base = process.env.BASE_PATH ?? '/azure/'
 
 export default defineConfig({
   base,
