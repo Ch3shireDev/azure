@@ -6,7 +6,7 @@ summary: Queues vs topics, peek-lock and DLQ, sessions
 questions:
   - id: sb-topic-filters
     difficulty: medium
-    article: https://learn.microsoft.com/azure/service-bus-messaging/topic-filters
+    article: service-bus#filters-and-actions
     question: |-
       An order service publishes `OrderPlaced` messages. Three independent systems need them:
 
@@ -45,7 +45,7 @@ questions:
       Filters work on message **properties**, not on the body, so the publisher must set `amount` as an application property. Topics require the **Standard** tier or higher.
   - id: sb-peek-lock
     difficulty: easy
-    article: https://learn.microsoft.com/azure/service-bus-messaging/message-transfers-locks-settlement
+    article: service-bus#peek-lock
     question: |-
       A consumer receives a message from a Service Bus queue in **peek-lock** mode. While processing, the consumer process crashes, so it never calls `complete_message`.
 
@@ -62,7 +62,7 @@ questions:
       - id: c
         text: It stays locked to that consumer until an administrator releases it
         why: |-
-          Locks are not permanent. They have a lock duration (default 30 seconds, max 5 minutes) and expire automatically without any administrator action.
+          Locks are not permanent. They have a lock duration (default 1 minute, max 5 minutes) and expire automatically without any administrator action.
       - id: d
         text: It reappears after the lock expires, with a higher delivery count
         correct: true
@@ -80,7 +80,7 @@ questions:
       The DLQ is a sub-queue: `<queue>/$deadletterqueue`. Messages land there when `MaxDeliveryCount` is exceeded, when the TTL expires (if dead-lettering on expiration is enabled) or when a filter evaluation fails. Because delivery is at-least-once, the handler should be **idempotent**.
   - id: sb-sessions
     difficulty: hard
-    article: https://learn.microsoft.com/azure/service-bus-messaging/message-sessions
+    article: service-bus#message-sessions-and-fifo
     question: |-
       Order status messages (`Created`, `Paid`, `Shipped`) are sent to a Service Bus queue processed by many consumer instances. Messages for **the same order** must be processed in order and by only one consumer at a time. Messages for different orders can be processed in parallel.
 
@@ -121,7 +121,7 @@ questions:
       - **TTL** and dead-lettering on expiration.
   - id: sb-queue-vs-topic
     difficulty: easy
-    article: https://learn.microsoft.com/azure/service-bus-messaging/service-bus-queues-topics-subscriptions
+    article: service-bus#topics-and-subscriptions-publishsubscribe
     question: |-
       When an order is placed, **three independent services** (billing, shipping, analytics) must each receive **their own copy** of the event. Which Service Bus entity fits?
     answers:
@@ -146,7 +146,7 @@ questions:
       **Queue**: point-to-point, competing consumers, each message processed once. **Topic + subscriptions**: publish/subscribe, each subscription gets its own copy and can have filters. Both support peek-lock, dead-lettering, sessions and duplicate detection.
   - id: sb-dlq-path
     difficulty: easy
-    article: https://learn.microsoft.com/azure/service-bus-messaging/service-bus-dead-letter-queues
+    article: service-bus#dead-letter-queue
     question: |-
       Messages that failed processing ended up in the **dead-letter queue** of the queue `orders`. Which entity path do you read them from?
     answers:
@@ -169,37 +169,36 @@ questions:
           Event Grid dead-letters to Blob Storage. Service Bus keeps dead-lettered messages inside the namespace.
     explanation: |-
       The dead-letter queue (DLQ) is a sub-queue that needs no creation and is not automatically cleaned up. Messages stay there until you receive and complete them. Each dead-lettered message carries `DeadLetterReason` and `DeadLetterErrorDescription` properties explaining why.
-  - id: sb-receive-and-delete
+  - id: sb-fifo
     difficulty: easy
-    article: https://learn.microsoft.com/azure/service-bus-messaging/message-transfers-locks-settlement
+    article: service-bus#fifo-guarantee
     question: |-
-      A consumer uses **receive-and-delete** mode and crashes right after receiving a message, before processing it. What happens to that message?
+      You need to provide a **first in, first out (FIFO)** guarantee for message processing in Azure Service Bus. What should you configure?
     answers:
       - id: a
-        text: It is lost, because it was removed when it was received
+        text: Message sessions
         correct: true
         why: |-
-          In receive-and-delete mode the broker deletes the message as soon as it hands it over. If the consumer crashes, the message is gone (at-most-once).
+          Messages with the same `SessionId` go to one receiver that holds the session lock, in the order they were sent. Sessions are the Service Bus feature that guarantees ordering.
       - id: b
-        text: It reappears after the lock duration expires
+        text: A dead-letter queue
         why: |-
-          Lock expiry and redelivery belong to **peek-lock** mode. Receive-and-delete takes no lock.
+          The DLQ holds messages that could not be delivered or processed. It does not order anything, and every queue and subscription already has one.
       - id: c
-        text: It is moved to the dead-letter queue
+        text: Message deferral
         why: |-
-          Nothing moves it to the DLQ, because the broker considers it successfully delivered.
+          Deferral lets a receiver set one message aside and fetch it later by sequence number. It is a manual workaround for out-of-order arrival, not an ordering guarantee.
       - id: d
-        text: It is redelivered to the next consumer immediately
+        text: Scheduled delivery
         why: |-
-          The broker has already deleted it, so there is nothing left to redeliver.
+          Scheduling hides a message until a given time. It controls **when** a message appears, not the order in which messages are processed.
     explanation: |-
-      Receive modes:
+      A plain queue is roughly FIFO, but competing consumers, abandons and retries break any guarantee. **Sessions** give FIFO per `SessionId` plus exclusive processing, and different sessions still run in parallel on different receivers.
 
-      - **Receive-and-delete**: at-most-once, simplest and fastest, message lost on consumer failure.
-      - **Peek-lock** (default): at-least-once; the message is locked, then completed, abandoned, dead-lettered or deferred. If the lock expires, it becomes available again and the delivery count increases.
+      Enable sessions (`requiresSession`) when you **create** the queue or subscription; they need the Standard tier or higher.
   - id: sb-scheduled-message
     difficulty: easy
-    article: https://learn.microsoft.com/azure/service-bus-messaging/message-sequencing
+    article: service-bus#other-message-features
     question: |-
       You want a reminder message to become **available to receivers in 24 hours**, not now. How do you send it?
     answers:
@@ -224,7 +223,7 @@ questions:
       Scheduled messages are sent with `ScheduleMessageAsync` / `schedule_messages`, or by setting `ScheduledEnqueueTimeUtc`. You get a sequence number that can be used to **cancel** the scheduled message before it becomes active.
   - id: sb-premium-size
     difficulty: easy
-    article: https://learn.microsoft.com/azure/service-bus-messaging/service-bus-premium-messaging
+    article: service-bus#tiers
     question: |-
       You must send messages of about **5 MB** each, and you need predictable performance on dedicated resources. Which Service Bus tier supports this?
     answers:
@@ -257,34 +256,45 @@ questions:
       | VNet / private endpoints | no | no | yes |
 
       For very large payloads, the claim-check pattern (payload in Blob Storage, reference in the message) is still a good idea.
-  - id: sb-max-delivery
+  - id: sb-multicast-request-reply
     difficulty: medium
-    article: https://learn.microsoft.com/azure/service-bus-messaging/service-bus-dead-letter-queues
+    article: service-bus#multicast-requestreply
     question: |-
-      A poison message makes the consumer throw an exception every time. The consumer **abandons** it on each failure. With default queue settings, what eventually happens?
+      You use Azure Service Bus. A publisher must send messages into a **topic**, and **multiple subscribers** must become eligible to consume each message (and may reply).
+
+      Which message routing pattern should you use?
     answers:
       - id: a
-        text: It is retried forever, blocking the queue
+        text: Simple request/reply
         why: |-
-          Service Bus protects against poison messages. Retries stop after a configured number of deliveries.
+          The publisher sends to a **queue** and one consumer replies to the `ReplyTo` address. There is no fan-out to several subscribers.
       - id: b
-        text: It is deleted after the third failure
+        text: Multiplexing
         why: |-
-          Service Bus never silently deletes a failing message, and the default limit is not three.
+          Multiplexing carries many streams over one queue or subscription, separated by `SessionId`. It is a sessions feature, not a way to reach several subscribers.
       - id: c
-        text: It is dead-lettered after 10 delivery attempts
+        text: Multicast request/reply
         correct: true
         why: |-
-          Each delivery increments `DeliveryCount`. When it exceeds `MaxDeliveryCount` (default 10), the message is dead-lettered with reason `MaxDeliveryCountExceeded`.
+          Microsoft Learn defines it exactly like this: the publisher sends the message into a topic and multiple subscribers become eligible to consume it, each able to reply.
       - id: d
-        text: It is returned to the sender as a failure reply
+        text: Multiplexed request/reply
         why: |-
-          Service Bus does not send failure replies to senders. The sender has already finished.
+          Several publishers share **one reply queue**, using `ReplyToSessionId` copied into the reply's `SessionId`. It is about routing replies via sessions, not fanning out requests.
     explanation: |-
-      Reasons a message ends up in the DLQ automatically: **`MaxDeliveryCountExceeded`**, **`TTLExpiredException`** (only if dead-lettering on expiration is enabled), and some filter evaluation errors. Applications can also dead-letter explicitly with a custom reason. Monitor the DLQ: nothing processes it unless you build that.
+      The four routing patterns from the Service Bus docs:
+
+      | Pattern | Entity | Key properties |
+      |---|---|---|
+      | Simple request/reply | queue, one consumer | `ReplyTo`, `MessageId` → `CorrelationId` |
+      | **Multicast request/reply** | **topic**, many subscribers | `ReplyTo`, `MessageId` → `CorrelationId` |
+      | Multiplexing | sessions | `SessionId` |
+      | Multiplexed request/reply | shared reply queue with sessions | `ReplyToSessionId` → `SessionId` |
+
+      Mnemonic: **multicast = topic**, **multiplex = sessions**. Multicast request/reply fits discovery or roll-call scenarios ("which workers are alive?").
   - id: sb-ttl-deadletter
     difficulty: medium
-    article: https://learn.microsoft.com/azure/service-bus-messaging/message-expiration
+    article: service-bus#dead-letter-queue
     question: |-
       Messages in a queue have a time to live of 1 hour. When they expire, they **disappear** instead of going to the dead-letter queue. You need to keep them for analysis. What should you change?
     answers:
@@ -309,7 +319,7 @@ questions:
       Message expiry: each message has a `TimeToLive` (capped by the entity's default). After expiry, the message is no longer delivered. Set **`DeadLetteringOnMessageExpiration`** (`--enable-dead-lettering-on-message-expiration`) on the queue or subscription to keep expired messages in the DLQ.
   - id: sb-lock-renewal
     difficulty: medium
-    article: https://learn.microsoft.com/azure/service-bus-messaging/message-transfers-locks-settlement
+    article: service-bus#peek-lock
     question: |-
       Processing a message (generating embeddings for a large document) takes about **4 minutes**. The queue's lock duration is 1 minute. Messages are processed **twice**. What is the best fix?
     answers:
@@ -334,7 +344,7 @@ questions:
       Peek-lock locks expire after `LockDuration` (default 1 minute, maximum 5 minutes). For long processing, renew the lock (`renew_message_lock`, `AutoLockRenewer` in Python, `MaxAutoLockRenewalDuration` in .NET). Also make handlers idempotent, because at-least-once delivery can always produce duplicates.
   - id: sb-defer
     difficulty: medium
-    article: https://learn.microsoft.com/azure/service-bus-messaging/message-deferral
+    article: service-bus#other-message-features
     question: |-
       A workflow consumer receives a "payment confirmed" message **before** the matching "order created" message. It wants to set the payment message aside and process it later, **keeping it in the queue**. What should it do?
     answers:
@@ -359,7 +369,7 @@ questions:
       **Deferral** keeps a message in the entity but out of normal delivery. Retrieve it with `receive_deferred_messages(sequence_numbers)` / `ReceiveDeferredMessageAsync`. You must store the sequence number (often in session state) or the message is effectively stranded.
   - id: sb-correlation-filter
     difficulty: medium
-    article: https://learn.microsoft.com/azure/service-bus-messaging/topic-filters
+    article: service-bus#filters-and-actions
     question: |-
       A subscription must receive only messages whose `Subject` (label) equals `"order.created"`. You want the **most efficient** filter. Which should you use?
     answers:
@@ -390,7 +400,7 @@ questions:
       Filters never read the body. Rules can also have **actions** that modify properties.
   - id: sb-auto-forward
     difficulty: medium
-    article: https://learn.microsoft.com/azure/service-bus-messaging/service-bus-auto-forwarding
+    article: service-bus#other-message-features
     question: |-
       You want every message arriving in a subscription of the topic `events` to be **moved automatically** into the queue `audit` in the same namespace, without writing code. What should you configure?
     answers:
@@ -415,7 +425,7 @@ questions:
       **Auto-forwarding** (`ForwardTo`, and `ForwardDeadLetteredMessagesTo` for DLQs) links entities in the **same namespace**. Use it to scale out topics, decouple senders from receivers, or centralize dead letters. The source entity can no longer be read directly by receivers.
   - id: sb-data-roles
     difficulty: medium
-    article: https://learn.microsoft.com/azure/service-bus-messaging/service-bus-managed-service-identity
+    article: service-bus#security-and-networking
     question: |-
       A container app uses a managed identity to **only send** messages to a Service Bus queue. Following least privilege, which role should the identity get, at queue scope?
     answers:
@@ -440,7 +450,7 @@ questions:
       Service Bus data roles: **Data Owner**, **Data Sender**, **Data Receiver**. Assign them at namespace, queue, topic or subscription scope. In code, `ServiceBusClient(fully_qualified_namespace, credential=DefaultAzureCredential())` replaces connection strings with SAS keys.
   - id: sb-duplicate-detection
     difficulty: hard
-    article: https://learn.microsoft.com/azure/service-bus-messaging/duplicate-detection
+    article: service-bus#other-message-features
     question: |-
       A sender retries after network timeouts, so some orders are **enqueued twice**. You enable duplicate detection with a 10-minute window, but duplicates still appear. The sender creates each message with `ServiceBusMessage(body)` only. What is wrong?
     answers:
@@ -465,7 +475,7 @@ questions:
       Duplicate detection (`RequiresDuplicateDetection`, set when the entity is created) remembers `MessageId` values for the **duplicate detection history time window** and silently drops repeats. It only works if retries reuse the same `MessageId`, so derive it from the business identity of the message.
   - id: sb-transaction
     difficulty: hard
-    article: https://learn.microsoft.com/azure/service-bus-messaging/service-bus-transactions
+    article: service-bus#other-message-features
     question: |-
       A handler receives a message from queue `incoming`, then sends a result to queue `outgoing`. You need **both or neither**: completing the input and sending the output must be atomic. What should you use?
     answers:
@@ -490,7 +500,7 @@ questions:
       Service Bus transactions group send, complete, abandon, dead-letter and defer operations. Cross-entity transactions use the **send-via** pattern: the send goes through the entity being received from (the transfer queue), so receive-complete and send commit atomically. Transactions do not span other services like databases; for that, use the outbox pattern.
   - id: sb-session-state
     difficulty: hard
-    article: https://learn.microsoft.com/azure/service-bus-messaging/message-sessions
+    article: service-bus#message-sessions-and-fifo
     question: |-
       A multi-step workflow uses a **session per customer**. If a consumer crashes, another consumer must **continue the workflow where it stopped**, without an external database. Which feature supports this?
     answers:
@@ -515,7 +525,7 @@ questions:
       Sessions (`RequiresSession`) give FIFO per session ID and exclusive locking of a session by one receiver. **Session state** stores up to the message size limit of data per session, perfect for workflow progress or lists of deferred sequence numbers. Accept sessions with `get_queue_receiver(session_id=...)` or the next available session.
   - id: sb-private-network
     difficulty: hard
-    article: https://learn.microsoft.com/azure/service-bus-messaging/service-bus-premium-messaging
+    article: service-bus#tiers
     question: |-
       Compliance requires that Service Bus be reachable **only through a private endpoint** in your VNet, with public access disabled. The namespace is **Standard**. What must you do?
     answers:
@@ -540,7 +550,7 @@ questions:
       Network isolation for Service Bus (private endpoints, VNet service endpoints, IP firewall, disabling public network access) is a **Premium** feature. Microsoft provides a migration path from Standard to Premium that keeps the namespace name for senders and receivers.
   - id: sb-prefetch
     difficulty: hard
-    article: https://learn.microsoft.com/azure/service-bus-messaging/service-bus-prefetch
+    article: service-bus#other-message-features
     question: |-
       To increase throughput, a team sets a **large prefetch count** in peek-lock mode. Now messages are sometimes **processed twice** and delivery counts rise even though processing succeeds. What is the likely cause?
     answers:

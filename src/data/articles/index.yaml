@@ -10,3 +10,7 @@
   title: "PostgreSQL + pgvector for AI-200"
   summary: The vector extension on Flexible Server, distance operators, HNSW vs IVFFlat, pooling and RAG with metadata filters.
   sections: [postgresql-pgvector]
+- id: service-bus
+  title: "Azure Service Bus for AI-200: survival course"
+  summary: Queues vs topics, a RabbitMQ comparison, tiers, peek-lock and DLQ, sessions and FIFO, and the four request/reply routing patterns.
+  sections: [service-bus]
