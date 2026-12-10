@@ -6,7 +6,7 @@ summary: Python v2 model, hosting plans, Cosmos DB trigger
 questions:
   - id: func-python-v2
     difficulty: medium
-    article: https://learn.microsoft.com/azure/azure-functions/functions-reference-python
+    article: functions#python-v2-programming-model
     question: |-
       You write a Python function using the **v2 programming model**. It must run for every message in the Service Bus queue `orders`. The `ServiceBusConnection__fullyQualifiedNamespace` app setting is configured for identity-based access.
 
@@ -70,7 +70,7 @@ questions:
       Identity-based connections: `<prefix>__fullyQualifiedNamespace` for Service Bus, `<prefix>__accountEndpoint` for Cosmos DB, plus an RBAC role (e.g. Azure Service Bus Data Receiver).
   - id: func-hosting-plan
     difficulty: easy
-    article: https://learn.microsoft.com/azure/azure-functions/functions-scale
+    article: functions#which-plan-when
     question: |-
       You need to host Python functions that process AI jobs. Requirements:
 
@@ -153,7 +153,7 @@ questions:
       Several independent functions can read the same change feed as long as each one uses its own lease container (or its own lease prefix in a shared one).
   - id: func-trigger-vs-binding
     difficulty: easy
-    article: https://learn.microsoft.com/azure/azure-functions/functions-triggers-bindings
+    article: functions#triggers-and-bindings
     question: |-
       Which statement about Azure Functions **triggers** and **bindings** is correct?
     answers:
@@ -178,7 +178,7 @@ questions:
       **Trigger**: what invokes the function (HTTP, timer, Service Bus, Event Grid, Cosmos DB, Blob...). Exactly one per function, and it can also provide input data. **Bindings**: declarative input or output connections (read a Cosmos DB document, write to a queue). In the Python v2 model both are decorators.
   - id: func-local-settings
     difficulty: easy
-    article: https://learn.microsoft.com/azure/azure-functions/functions-run-local
+    article: functions#localsettingsjson-vs-app-settings
     question: |-
       Where do you put connection settings for **local development** of a Function App, so they are used by Core Tools but **not deployed** to Azure?
     answers:
@@ -205,7 +205,7 @@ questions:
       - **`host.json`**: runtime configuration shared by all functions in the app, deployed with the code.
   - id: func-publish
     difficulty: easy
-    article: https://learn.microsoft.com/azure/azure-functions/functions-run-local
+    article: functions#deployment
     question: |-
       You have a Python Function App project locally and an existing Function App `fa-rag` in Azure. Which Core Tools command deploys the project?
     answers:
@@ -230,7 +230,7 @@ questions:
       Core Tools commands: `func init` (new project), `func new` (new function), `func start` (run locally), `func azure functionapp publish <app>` (deploy). Alternatives: `az functionapp deployment source config-zip`, GitHub Actions, or VS Code.
   - id: func-timer-cron
     difficulty: easy
-    article: https://learn.microsoft.com/azure/azure-functions/functions-bindings-timer
+    article: functions#triggers-and-bindings
     question: |-
       A timer-triggered function must run **every 5 minutes**. Which schedule expression is correct?
     answers:
@@ -255,7 +255,7 @@ questions:
       Timer triggers use **six-field NCRONTAB** expressions. Examples: `0 0 * * * *` every hour, `0 30 9 * * 1-5` at 9:30 on weekdays. The default time zone is UTC (configurable with `WEBSITE_TIME_ZONE` on some plans). Use `run_on_startup` carefully; it can cause unexpected executions.
   - id: func-http-auth-level
     difficulty: easy
-    article: https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger
+    article: functions#triggers-and-bindings
     question: |-
       An HTTP-triggered function uses `auth_level=func.AuthLevel.FUNCTION`. How must a caller authenticate?
     answers:
@@ -278,45 +278,43 @@ questions:
           Function-level authorization requires a function key or host key, passed as `?code=` or in the `x-functions-key` header.
     explanation: |-
       HTTP auth levels: **anonymous** (no key), **function** (function-specific or host key), **admin** (master key). Keys are shared secrets, so for real user authentication use App Service built-in authentication or API Management in front of the function.
-  - id: func-v2-blueprint
+  - id: func-http-throttling
     difficulty: medium
-    article: https://learn.microsoft.com/azure/azure-functions/functions-reference-python
+    article: functions#handling-a-high-volume-of-http-orders
     question: |-
-      In the **Python v2 programming model**, how are triggers and bindings declared?
+      A serverless Function App processes e-commerce orders. It responds to **HTTP requests** and integrates with external services via webhooks.
+
+      It must handle a **high volume of orders during peak times** without compromising system performance or incurring unnecessary costs. What should you do?
     answers:
       - id: a
-        text: In a `function.json` file next to each function
+        text: Disable `hsts` to cut the overhead of HTTP Strict Transport Security headers
         why: |-
-          That is the v1 model. In v2 there are no `function.json` files.
+          HSTS is one response header with negligible overhead, and it is not enabled by default. Turning it off only weakens security.
       - id: b
-        text: With decorators on functions in `function_app.py`
+        text: Enable `dynamicThrottlesEnabled` and configure `customHeaders` in `host.json`
         correct: true
         why: |-
-          The v2 model uses decorators such as `@app.route`, `@app.service_bus_queue_trigger` and `@app.cosmos_db_output` on a `func.FunctionApp()` instance.
+          Dynamic throttles watch connections, threads, processes, memory and CPU, and return **429 Too Busy** when a counter passes 80%, so the instance keeps its performance under peak load. `customHeaders` adds security headers. This is Microsoft's answer.
       - id: c
-        text: In `host.json` under the `bindings` section
+        text: Remove the `routePrefix` so HTTP functions are reachable without the `/api` prefix
         why: |-
-          `host.json` configures the runtime and extensions globally, not per-function bindings.
+          `routePrefix` only changes the URLs. It has no effect on throughput or performance.
       - id: d
-        text: In app settings named `AzureWebJobs.<function>.Trigger`
+        text: Set `maxConcurrentRequests` to 100 and `maxOutstandingRequests` to 200 in `host.json`
         why: |-
-          App settings can disable a function (`AzureWebJobs.<name>.Disabled`), but they do not define triggers.
+          Tempting, but these are exactly the **defaults on the Consumption plan**, so writing them down changes nothing. They are also fixed limits that do not react to actual load.
     explanation: |-
-      Python v2 model:
+      The `extensions.http` section of `host.json`:
 
-      ```python
-      import azure.functions as func
-      app = func.FunctionApp()
+      | Property | Default (Consumption) | Purpose |
+      |---|---|---|
+      | `dynamicThrottlesEnabled` | `true` | adaptive 429 when performance counters exceed 80% |
+      | `maxConcurrentRequests` | `100` | HTTP functions executing in parallel per instance |
+      | `maxOutstandingRequests` | `200` | queued + executing; above it, 429 |
+      | `routePrefix` | `api` | URL prefix only |
+      | `hsts`, `customHeaders` | off / none | security headers |
 
-      @app.service_bus_queue_trigger(arg_name="msg", queue_name="docs",
-                                     connection="ServiceBusConnection")
-      @app.cosmos_db_output(arg_name="out", database_name="rag",
-                            container_name="chunks", connection="CosmosConnection")
-      def ingest(msg: func.ServiceBusMessage, out: func.Out[func.Document]):
-          out.set(func.Document.from_dict({"id": msg.message_id}))
-      ```
-
-      Blueprints (`func.Blueprint()`) split functions across files.
+      On Premium and Dedicated, dynamic throttles are off and both request limits are unbounded by default. Keyword: "peak load without compromising performance" → **dynamic throttles**.
   - id: func-sb-exception
     difficulty: medium
     article: https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus-trigger
@@ -344,7 +342,7 @@ questions:
       With the default `autoCompleteMessages = true`, the Functions runtime completes the message on success and abandons it on exception. Service Bus then handles retries and dead-lettering. Make the function idempotent, and monitor the DLQ.
   - id: func-host-json
     difficulty: medium
-    article: https://learn.microsoft.com/azure/azure-functions/functions-host-json
+    article: functions#service-bus-and-other-extension-settings
     question: |-
       A Service Bus-triggered function overloads a downstream API. You want to limit **how many messages each instance processes concurrently**, for all functions in the app. Where is this configured?
     answers:
@@ -380,7 +378,7 @@ questions:
       Total concurrency also depends on the number of instances, which some plans let you cap (for example maximum instance count).
   - id: func-identity-connection
     difficulty: medium
-    article: https://learn.microsoft.com/azure/azure-functions/functions-identity-based-connections-tutorial
+    article: functions#connections-and-identity
     question: |-
       A trigger uses `connection="ServiceBusConnection"`. You want to connect with the app's managed identity instead of a connection string. Which app setting do you add?
     answers:
@@ -411,7 +409,7 @@ questions:
       Optionally `__clientId` selects a user-assigned identity. The identity needs data roles (for example Azure Service Bus Data Receiver).
   - id: func-durable
     difficulty: medium
-    article: https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-overview
+    article: functions#application-patterns
     question: |-
       An ingestion workflow must **split a document into 200 chunks, embed them in parallel, then aggregate the results**, with reliable state even if instances restart. Which approach fits best?
     answers:
@@ -492,7 +490,7 @@ questions:
       Key Function App settings: `AzureWebJobsStorage` (runtime storage), `FUNCTIONS_WORKER_RUNTIME` (language), `FUNCTIONS_EXTENSION_VERSION` (`~4`), `APPLICATIONINSIGHTS_CONNECTION_STRING` (monitoring). Logging levels and sampling are tuned in `host.json` under `logging`.
   - id: func-http-timeout
     difficulty: hard
-    article: https://learn.microsoft.com/azure/azure-functions/functions-scale
+    article: functions#the-230-second-http-limit
     question: |-
       An HTTP-triggered function on a **Premium** plan runs a 10-minute report generation. The function timeout is set to 30 minutes, but callers get an **HTTP timeout after about 4 minutes**. Why, and what is the fix?
     answers:
@@ -542,7 +540,7 @@ questions:
       The **Event Grid-based blob trigger** (`source="EventGrid"`) uses an Event Grid subscription on the storage account to invoke the function. It is required on Flex Consumption and recommended elsewhere for lower latency and better scale than the polling trigger.
   - id: func-flex-features
     difficulty: hard
-    article: https://learn.microsoft.com/azure/azure-functions/flex-consumption-plan
+    article: functions#flex-consumption-in-detail
     question: |-
       A new event-driven API must **scale to zero** when idle, reach private resources through a **VNet**, and avoid cold starts for a baseline of traffic by keeping a couple of instances warm. Which plan fits best at the lowest cost?
     answers:
@@ -572,7 +570,7 @@ questions:
       - **Dedicated**: App Service plan, predictable cost, no scale to zero.
   - id: func-storage-dependency
     difficulty: hard
-    article: https://learn.microsoft.com/azure/azure-functions/functions-app-settings
+    article: functions#connections-and-identity
     question: |-
       After a security hardening, the Function App's storage account had **its access keys disabled**. The app now fails to start, and timer triggers never fire. What is the most likely cause and fix?
     answers:

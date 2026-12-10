@@ -14,3 +14,7 @@
   title: "Azure Service Bus for AI-200: survival course"
   summary: Queues vs topics, a RabbitMQ comparison, tiers, peek-lock and DLQ, sessions and FIFO, and the four request/reply routing patterns.
   sections: [service-bus]
+- id: functions
+  title: "Azure Functions for AI-200: survival course"
+  summary: Hosting plans and scaling, cold start and timeouts, triggers and bindings, host.json HTTP throttling, and Durable Functions patterns.
+  sections: [functions]
