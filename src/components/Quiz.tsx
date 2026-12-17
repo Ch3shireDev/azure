@@ -4,7 +4,6 @@ import { shuffle } from '../lib/shuffle'
 import { LETTERS } from '../lib/letters'
 import { clearSession, loadSession, saveSession, type QuizSession } from '../lib/progress'
 import { AnswerReview } from './AnswerReview'
-import { ArticleLink } from './ArticleLink'
 import { DifficultyBadge } from './DifficultyBadge'
 import { Markdown } from './Markdown'
 
@@ -193,8 +192,6 @@ export function Quiz({
             : `Wrong. The correct answer is ${correctLetter}.`}
         </div>
       )}
-
-      {attempt && !showReview && <ArticleLink article={question.article} className="btn-sm mt-3" />}
 
       {attempt && showReview && (
         <AnswerReview question={question} answerOrder={order} chosenId={attempt.chosenId} />

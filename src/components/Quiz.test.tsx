@@ -70,29 +70,6 @@ describe('<Quiz>', () => {
     for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled()
   })
 
-  it('links to the article that explains the question', async () => {
-    const user = userEvent.setup()
-    const q = { ...three[0], article: 'cosmos-db#consistency-levels' }
-    render(<Quiz title="t" questions={[q]} />)
-    expect(screen.queryByRole('link', { name: /article that explains/ })).toBeNull()
-    await user.click(optionLabels()[0])
-    await user.click(screen.getByRole('button', { name: 'Check' }))
-    expect(screen.getByRole('link', { name: /article that explains/ })).toHaveAttribute(
-      'href',
-      '#/article/cosmos-db/consistency-levels',
-    )
-  })
-
-  it('names the external site for Learn links', async () => {
-    const user = userEvent.setup()
-    const q = { ...three[0], article: 'https://learn.microsoft.com/azure/cosmos-db/' }
-    render(<Quiz title="t" questions={[q]} />)
-    await user.click(optionLabels()[0])
-    await user.click(screen.getByRole('button', { name: 'Check' }))
-    const link = screen.getByRole('link', { name: /Read on Microsoft Learn/ })
-    expect(link).toHaveAttribute('target', '_blank')
-  })
-
   it('remembers the run and resumes it after a remount', async () => {
     const user = userEvent.setup()
     const { unmount } = render(<Quiz title="t" questions={three} storageKey="test" />)
