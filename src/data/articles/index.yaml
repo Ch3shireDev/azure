@@ -1,0 +1,64 @@
+- id: study-plan
+  title: "AI-200: a 56-day study plan"
+  summary: Exam facts, domain weights, services and keywords, a week-by-week plan and labs on a budget.
+  sections: []
+- id: cosmos-db
+  title: "Cosmos DB for AI-200: survival course"
+  summary: Partition keys, RUs, consistency levels, indexing, change feed, TTL, the Python SDK and vector search.
+  sections: [cosmos-db]
+- id: pgvector
+  title: "PostgreSQL + pgvector for AI-200"
+  summary: The vector extension on Flexible Server, distance operators, HNSW vs IVFFlat, pooling and RAG with metadata filters.
+  sections: [postgresql-pgvector]
+- id: managed-redis
+  title: "Azure Managed Redis for AI-200: survival course"
+  summary: Cache-aside and invalidation, TTL, eviction policies, Pub/Sub vs Streams, atomic counters, vector search and semantic caching.
+  sections: [managed-redis]
+- id: container-registry
+  title: "Azure Container Registry for AI-200: survival course"
+  summary: Tiers, pull and push roles, tokens, ACR Tasks and their triggers, importing base images, digests, locking and cleanup.
+  sections: [container-registry]
+- id: app-service
+  title: "Azure App Service for AI-200: survival course"
+  summary: Plans and scaling, custom containers, app settings, Key Vault references, deployment slots, health checks and networking.
+  sections: [app-service]
+- id: container-apps
+  title: "Azure Container Apps for AI-200: survival course"
+  summary: Ingress, KEDA scaling and scale to zero, revisions and traffic splitting, secrets, probes and jobs.
+  sections: [container-apps]
+- id: aks
+  title: "Azure Kubernetes Service for AI-200: survival course"
+  summary: Core objects, troubleshooting failing pods, probes, HPA vs cluster autoscaler vs KEDA, GPU pools and workload identity.
+  sections: [aks]
+- id: service-bus
+  title: "Azure Service Bus for AI-200: survival course"
+  summary: Queues vs topics, a RabbitMQ comparison, tiers, peek-lock and DLQ, sessions and FIFO, and the four request/reply routing patterns.
+  sections: [service-bus]
+- id: event-grid
+  title: "Azure Event Grid for AI-200: survival course"
+  summary: Topics and domains, schemas, filters, webhook validation, retries, dead-lettering and publishing.
+  sections: [event-grid]
+- id: functions
+  title: "Azure Functions for AI-200: survival course"
+  summary: Hosting plans and scaling, cold start and timeouts, triggers and bindings, host.json HTTP throttling, and Durable Functions patterns.
+  sections: [functions]
+- id: key-vault
+  title: "Azure Key Vault for AI-200: survival course"
+  summary: Roles vs access policies, soft delete and purge protection, versions, rotation, throttling, networking and auditing.
+  sections: [key-vault]
+- id: app-configuration
+  title: "Azure App Configuration for AI-200: survival course"
+  summary: Keys and labels, the sentinel key, feature flags and targeting, Key Vault references, snapshots and geo-replication.
+  sections: [app-configuration]
+- id: managed-identity
+  title: "Managed identities for AI-200: survival course"
+  summary: System- vs user-assigned, DefaultAzureCredential, identity-based connections, role scopes, troubleshooting and federation.
+  sections: [managed-identity]
+- id: app-insights-otel
+  title: "Application Insights and OpenTelemetry for AI-200: survival course"
+  summary: The distro, table mapping, custom spans and metrics, trace propagation, sampling and secure ingestion.
+  sections: [app-insights-otel]
+- id: log-analytics-kql
+  title: "Log Analytics and KQL for AI-200: survival course"
+  summary: Filtering, shaping, aggregation, time series, joins, container logs and log search alerts, operator by operator.
+  sections: [log-analytics-kql]
