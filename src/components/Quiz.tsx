@@ -8,13 +8,20 @@ import { ArticleLink } from './ArticleLink'
 import { DifficultyBadge } from './DifficultyBadge'
 import { Markdown } from './Markdown'
 
+export type AnswerHandler = (
+  question: Question,
+  correct: boolean,
+  /** Correct answers in a row in this quiz, this one included. */
+  combo: number,
+) => Promise<{ points: number; times: number } | null>
+
 interface Props {
   title: string
   questions: Question[]
   /** When set, the run is saved to localStorage after every step and resumed on return. */
   storageKey?: string
-  /** Called once per checked answer; returns the points earned. */
-  onAnswer?: (question: Question, correct: boolean) => number
+  /** Called once per checked answer; resolves to the points earned, or null when they cannot be counted yet. */
+  onAnswer?: AnswerHandler
   onFinish?: (correct: number, total: number) => void
   onRestart?: () => void
   random?: () => number
@@ -43,6 +50,10 @@ function restore(key: string | undefined, questions: Question[]): QuizSession | 
     saved.questionIds.length === ids.length && saved.questionIds.every((id, i) => id === ids[i])
   return same ? saved : null
 }
+
+/** Correct first tries in a row at the end of the run, as in a Koko lesson. */
+const comboOf = (attempts: Attempt[]) =>
+  attempts.length - 1 - attempts.findLastIndex((a) => !a.correct)
 
 export function Quiz({
   title,
@@ -89,14 +100,18 @@ export function Quiz({
   const byId = new Map(question.answers.map((a) => [a.id, a]))
   const attempt = attempts.find((a) => a.questionId === question.id)
   const correctLetter = LETTERS[order.findIndex((id) => byId.get(id)?.correct)]
+  const combo = comboOf(attempts)
   const isLast = index === questions.length - 1
 
   function submit() {
     if (!selected || attempt) return
     const correct = Boolean(byId.get(selected)?.correct)
-    const points = onAnswer?.(question, correct)
-    const next = [...attempts, { questionId: question.id, chosenId: selected, correct, points }]
+    const next = [...attempts, { questionId: question.id, chosenId: selected, correct }]
     setAttempts(next)
+    void onAnswer?.(question, correct, correct ? comboOf(attempts) + 1 : 0).then((reward) => {
+      if (!reward) return
+      setAttempts((all) => all.map((a) => (a.questionId === question.id ? { ...a, ...reward } : a)))
+    })
     if (next.length === questions.length) {
       onFinish?.(next.filter((a) => a.correct).length, questions.length)
     }
@@ -139,6 +154,12 @@ export function Quiz({
 
       <div className="d-flex align-items-center gap-2 mb-2">
         <DifficultyBadge difficulty={question.difficulty} />
+        {combo > 1 && (
+          <span key={combo} className="small fw-semibold pop">
+            ⚡ {combo} {combo >= 3 && `x${combo >= 6 ? 3 : 2}`}
+            <span className="visually-hidden"> correct in a row</span>
+          </span>
+        )}
         {onRestart && (
           <button
             type="button"
@@ -195,7 +216,7 @@ export function Quiz({
           {attempt.correct
             ? 'Correct. Don\'t get smug, read the explanation anyway.'
             : `Wrong. The correct answer is ${correctLetter}.`}
-          {Boolean(attempt.points) && <div className="small">+{attempt.points} points</div>}
+          {Boolean(attempt.points) && <div className="small">+{attempt.points} points{(attempt.times ?? 1) > 1 && ` (combo x${attempt.times})`}</div>}
         </div>
       )}
 

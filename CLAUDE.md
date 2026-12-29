@@ -10,7 +10,7 @@ Mobile-first PWA with exam-style practice questions for **Microsoft Azure AI-200
 - `vite-plugin-pwa` (autoUpdate service worker, manifest in `vite.config.ts`).
 - Vitest + Testing Library (jsdom).
 - Hash routing (`#/quiz/<id>`, `#/review/<id>`, `#/mix`, `#/articles`, `#/article/<id>/<anchor>`), no router library.
-- `localStorage` (`src/lib/progress.ts`): last results, points and streak (rules and levels in `src/lib/score.ts`), the in-progress run per quiz key `<section>:<difficulty>` (resumed on return, only if the question ids match), and the difficulty filter. "Reset quiz" clears one run, "Reset all progress" clears points, results and runs.
+- `localStorage` (`src/lib/progress.ts`): last results, the in-progress run per quiz key `<section>:<difficulty>` (resumed on return, only if the question ids match), and the difficulty filter. "Reset quiz" clears one run, "Reset all progress" clears results, runs and the Azure answers kept in Koko, but not Koko points.
 
 ## Commands
 
@@ -26,6 +26,8 @@ Base path defaults to `/` (live: https://azure.koko.edu.pl/); override with `BAS
 ## Part of Koko
 
 The app lives at https://azure.koko.edu.pl/ (custom domain in the repo's Pages settings) and wears the look of [Koko](https://koko.edu.pl/): `src/koko.css` mirrors the colors and shapes of `src/style.css` in koko.edu.pl on top of Bootstrap. Koko's start screen links here, and the arrow on the home page leads back.
+
+**Koko keeps the points, level, combo rules, day streak, chests and spaced repetition** (`src/lib/koko.ts`). Subdomains do not share `localStorage`, so a hidden iframe of `https://koko.edu.pl/azure-most.html` receives every answer via `postMessage`, counts it under Koko's rules and saves it in Koko's progress (`src/azure.ts` in the koko.edu.pl repo; publish Koko first when the protocol changes). Unsent answers wait in an outbox. Do not add scoring rules here. To run both locally: `VITE_KOKO=http://localhost:<port> npm run build` against `npm run preview` in koko.edu.pl; its bridge accepts any localhost port. Question ids are keys of review cards, so never change them.
 
 ## Quiz content (`src/data/sections/*.yaml`)
 

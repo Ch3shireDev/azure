@@ -1,8 +1,30 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
 import { findSection } from './lib/data'
+import { KOKO, connectKoko } from './lib/koko'
+
+/** Stands in for Koko's azure-most.html: every correct answer pays 100 points and reaches level 2. */
+function fakeKoko() {
+  const sent: Record<string, unknown>[] = []
+  connectKoko()
+  const { contentWindow } = document.querySelector<HTMLIFrameElement>('iframe')!
+  const say = (data: unknown) =>
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', { data, origin: KOKO, source: contentWindow }))
+    })
+  const state = { level: 1, xp: 0, from: 0, to: 1500, points: 0, streak: 0, chests: 0, theme: 'auto', today: 10, cards: {} as Record<string, unknown> }
+  contentWindow!.postMessage = ((message: Record<string, unknown>) => {
+    sent.push(message)
+    if (message.type === 'answer') state.cards[message.question as string] = message.hit ? { box: 1, due: 13 } : { box: 0, due: 10 }
+    if (message.hit) Object.assign(state, { level: 2, xp: 1500, from: 1500, to: 4500, points: 100 })
+    const reward = message.type === 'answer' ? { reward: message.hit ? 100 : 0, times: 1 } : {}
+    setTimeout(() => say({ id: message.id, state: structuredClone(state), ...reward }))
+  }) as Window['postMessage']
+  say({ koko: 'ready' })
+  return sent
+}
 
 function go(hash: string) {
   act(() => {
@@ -57,46 +79,34 @@ describe('<App>', () => {
     expect(screen.getByText(/difficulty: hard/)).toBeInTheDocument()
   })
 
-  it('awards points once per answer, keeps them after a reload and resets them', async () => {
+  it('queues answers for Koko and shows its reward, level and combo', async () => {
     const user = userEvent.setup()
-    const question = findSection('aks')!.questions[0] // easy: 10 points
-    const right = question.answers.find((a) => a.correct)!.id
-    const { unmount } = render(<App />)
-    go('#/quiz/aks')
-    await user.click(screen.getAllByRole('radio').find((r) => r.getAttribute('value') === right)!)
-    await user.click(screen.getByRole('button', { name: 'Check' }))
-    expect(screen.getByRole('status')).toHaveTextContent('+10 points')
-    unmount()
-
-    render(<App />)
-    go('#/')
-    const card = within(screen.getByRole('region', { name: 'Your points' }))
-    expect(card.getByText('10 pts')).toBeInTheDocument()
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-    await user.click(screen.getByRole('button', { name: 'Reset all progress' }))
-    expect(card.getByText('0 pts')).toBeInTheDocument()
-    expect(localStorage.getItem('ai200-quiz-score-v1')).toBeNull()
-    confirm.mockRestore()
-  })
-
-  it('announces a new level with confetti, and stays quiet after a wrong answer', async () => {
-    const user = userEvent.setup()
-    localStorage.setItem('ai200-quiz-score-v1', '{"points":45,"streak":0,"bestStreak":0}')
+    const sent = fakeKoko()
     const [first, second] = findSection('aks')!.questions
-    const pick = (id: string) =>
-      user.click(screen.getAllByRole('radio').find((r) => r.getAttribute('value') === id)!)
+    const answer = async (id: string) => {
+      await user.click(screen.getAllByRole('radio').find((r) => r.getAttribute('value') === id)!)
+      await user.click(screen.getByRole('button', { name: 'Check' }))
+    }
     render(<App />)
     go('#/quiz/aks')
-    await pick(first.answers.find((a) => a.correct)!.id)
-    await user.click(screen.getByRole('button', { name: 'Check' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Level 2: Trial Subscription')
-    expect(document.querySelectorAll('.confetti')).toHaveLength(1)
+    await answer(first.answers.find((a) => a.correct)!.id)
+    expect(await screen.findByText('+100 points')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Koko level 2')
+    expect(screen.getByText('Lv 2')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Next' }))
-    await pick(second.answers.find((a) => !a.correct)!.id)
-    await user.click(screen.getByRole('button', { name: 'Check' }))
+    await answer(second.answers.find((a) => !a.correct)!.id)
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(document.querySelectorAll('.confetti')).toHaveLength(1)
+    const answers = sent.filter((m) => m.type === 'answer')
+    expect(answers).toMatchObject([
+      { question: `azure/${first.id}`, topic: 'azure/aks', level: 1, hit: true, combo: 1 },
+      { question: `azure/${second.id}`, hit: false, combo: 0 },
+    ])
+    expect(localStorage.getItem('ai200-koko-outbox-v1')).toBe('[]')
+
+    go('#/')
+    expect(screen.getByText('you know 1/20')).toBeInTheDocument()
+    expect(screen.getByText(/^1 due for review/)).toBeInTheDocument()
   })
 
   it('lists articles and opens one', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Quiz } from './components/Quiz'
+import { Quiz, type AnswerHandler } from './components/Quiz'
 import { AnswerReview } from './components/AnswerReview'
 import { DifficultyBadge } from './components/DifficultyBadge'
 import { Markdown } from './components/Markdown'
@@ -8,25 +8,37 @@ import { confetti } from './lib/confetti'
 import { sections, findSection } from './lib/data'
 import { domains } from './lib/domains'
 import {
+  KOKO,
+  MEDALS,
+  isDue,
+  kokoState,
+  mastery,
+  rank,
+  sendAnswer,
+  sendFinish,
+  sendReset,
+  useKoko,
+  type KokoState,
+} from './lib/koko'
+import {
   loadDifficulty,
   loadProgress,
-  loadScore,
   loadSession,
   resetAllProgress,
   saveDifficulty,
   saveResult,
-  saveScore,
   type DifficultyFilter,
   type Progress,
 } from './lib/progress'
 import { href, parseHash, useHash } from './lib/route'
-import { EMPTY_SCORE, LEVEL_COUNT, levelFor, scoreAnswer, type Score } from './lib/score'
 import { shuffle } from './lib/shuffle'
+import { applyColorScheme } from './lib/theme'
 import { DIFFICULTIES, type Question, type Section } from './lib/types'
 
 const MIX_SIZE = 20
 const allQuestions = sections.flatMap((s) => s.questions)
 const byId = new Map(allQuestions.map((q) => [q.id, q]))
+const sectionOf = new Map(sections.flatMap((s) => s.questions.map((q) => [q.id, s.id])))
 
 function filterQuestions(questions: Question[], difficulty: DifficultyFilter) {
   return difficulty === 'all' ? questions : questions.filter((q) => q.difficulty === difficulty)
@@ -37,9 +49,9 @@ const quizKey = (sectionId: string, difficulty: DifficultyFilter) => `${sectionI
 export default function App() {
   const route = parseHash(useHash())
   const [progress, setProgress] = useState<Progress>(loadProgress)
-  const [score, setScore] = useState<Score>(loadScore)
+  const koko = useKoko()
+  useEffect(() => applyColorScheme(), [koko?.theme])
   const [levelUp, setLevelUp] = useState<number | null>(null)
-  const level = levelFor(score.points)
   useEffect(() => {
     if (levelUp === null) return
     const timer = setTimeout(() => setLevelUp(null), 6000)
@@ -54,24 +66,22 @@ export default function App() {
     setDifficultyState(value)
   }
 
-  function answer(question: Question, correct: boolean) {
-    // Re-read storage so a second open tab does not overwrite points.
-    const before = loadScore(score)
-    const after = scoreAnswer(before, question.difficulty, correct)
-    saveScore(after)
-    setScore(after)
-    const reached = levelFor(after.points).number
-    const promoted = reached > levelFor(before.points).number
-    setLevelUp(promoted ? reached : null)
-    if (correct) confetti(promoted ? 350 : after.streak % 5 === 0 ? 220 : 120)
-    return after.points - before.points
+  async function answer(question: Question, correct: boolean, combo: number) {
+    setLevelUp(null)
+    if (correct) confetti(combo % 3 === 0 ? 220 : 120)
+    const reward = await sendAnswer(sectionOf.get(question.id)!, question, correct, combo)
+    if (reward?.levelUp) {
+      setLevelUp(kokoState()!.level)
+      confetti(350)
+    }
+    return reward
   }
 
   function resetAll() {
-    if (!window.confirm('Reset all points, scores and saved quizzes? This cannot be undone.')) return
+    if (!window.confirm('Forget all answers, results and saved quizzes? Your Koko points and level stay. This cannot be undone.')) return
     resetAllProgress()
     setProgress({})
-    setScore(EMPTY_SCORE)
+    void sendReset()
     setLevelUp(null)
     setAttempt(attempt + 1)
   }
@@ -100,9 +110,10 @@ export default function App() {
               storageKey={key}
               onRestart={restart}
               onAnswer={answer}
-              onFinish={(correct, total) =>
+              onFinish={(correct, total) => {
                 setProgress(saveResult(key, { correct, total, at: new Date().toISOString() }))
-              }
+                void sendFinish(correct, total)
+              }}
             />
           )}
         </>
@@ -130,7 +141,7 @@ export default function App() {
     content = (
       <Home
         progress={progress}
-        score={score}
+        koko={koko}
         difficulty={difficulty}
         onDifficulty={setDifficulty}
         onResetAll={resetAll}
@@ -143,7 +154,7 @@ export default function App() {
       <nav className="navbar sticky-top bg-body-tertiary border-bottom app-navbar">
         <div className="container app-container">
           {route.name === 'home' && (
-            <a className="btn btn-link text-body px-2 me-1" href="https://koko.edu.pl/" aria-label="Back to Koko">
+            <a className="btn btn-link text-body px-2 me-1" href={`${KOKO}/`} aria-label="Back to Koko">
               ←
             </a>
           )}
@@ -157,37 +168,36 @@ export default function App() {
             <span className={route.name === 'home' ? '' : 'd-none d-sm-inline'}>AI-200 Quiz</span>
           </a>
           <span className="small text-nowrap me-3">
-            {route.name !== 'home' && (
-              <span className="badge text-bg-primary me-2" title={level.name}>
-                Lv {level.number}
-              </span>
-            )}
-            <span key={score.points} className="fw-semibold pop">
-              {score.points}
-            </span>{' '}
-            pts
-            {score.streak > 1 && (
-              <span key={score.streak} className="ms-2 pop" title={`${score.streak} correct in a row`}>
-                <span aria-hidden="true">🔥</span>
-                <span className="visually-hidden">Streak: </span>
-                {score.streak}
-              </span>
+            {koko && route.name !== 'home' && (
+              <>
+                <span className="badge text-bg-primary me-2">Lv {koko.level}</span>
+                <span key={koko.points} className="fw-semibold pop" title="Koko points">
+                  <span aria-hidden="true">⭐</span> {koko.points}
+                </span>
+                {koko.streak > 0 && (
+                  <span className="ms-2" title="Day streak">
+                    <span aria-hidden="true">🔥</span>
+                    <span className="visually-hidden">Day streak: </span>
+                    {koko.streak}
+                  </span>
+                )}
+              </>
             )}
           </span>
           <a className="nav-link small" href={href({ name: 'articles' })}>
             Articles
           </a>
         </div>
-        {route.name !== 'home' && (
+        {koko && route.name !== 'home' && (
           <div className="progress level-bar rounded-0" aria-hidden="true">
-            <div className="progress-bar" style={{ width: `${level.percent}%` }} />
+            <div className="progress-bar" style={{ width: `${levelPercent(koko)}%` }} />
           </div>
         )}
       </nav>
       {levelUp !== null && (
         <div className="alert alert-warning alert-dismissible shadow level-toast" role="alert">
           <div className="fw-semibold">
-            🎉 Level {level.number}: {level.name}
+            🎉 Koko level {levelUp}
           </div>
           <div className="small">Promoted. The salary stays the same.</div>
           <button
@@ -239,7 +249,7 @@ function Mix({
 }: {
   difficulty: DifficultyFilter
   onRestart: () => void
-  onAnswer: (question: Question, correct: boolean) => number
+  onAnswer: AnswerHandler
 }) {
   const key = `${MIX_KEY}:${difficulty}`
   const [questions] = useState<Question[]>(() => {
@@ -247,20 +257,24 @@ function Mix({
     const saved = loadSession(key)
     const restored = saved?.questionIds.map((id) => byId.get(id)).filter((q) => q !== undefined)
     if (saved && restored && restored.length === saved.questionIds.length) return restored
-    return shuffle(filterQuestions(allQuestions, difficulty)).slice(0, MIX_SIZE)
+    const koko = kokoState()
+    return shuffle(filterQuestions(allQuestions, difficulty))
+      .sort((a, b) => rank(a, koko) - rank(b, koko))
+      .slice(0, MIX_SIZE)
   })
   return (
     <>
-      <h2 className="h5 mb-1">Random mix</h2>
+      <h2 className="h5 mb-1">Mix</h2>
       <p className="small text-body-secondary mb-3">
         {questions.length} questions from all sections · difficulty: {difficulty}
       </p>
       <Quiz
-        title="Random mix"
+        title="Mix"
         questions={questions}
         storageKey={key}
         onRestart={onRestart}
         onAnswer={onAnswer}
+        onFinish={(correct, total) => void sendFinish(correct, total)}
       />
     </>
   )
@@ -291,17 +305,25 @@ function DifficultyPicker({
   )
 }
 
-function ScoreCard({ score }: { score: Score }) {
-  const level = levelFor(score.points)
+const levelPercent = (koko: KokoState) =>
+  Math.floor(((koko.xp - koko.from) / (koko.to - koko.from)) * 100)
+
+function ScoreCard({ koko }: { koko: KokoState | null }) {
+  if (!koko) {
+    return (
+      <section className="card mb-3" aria-label="Your points">
+        <div className="card-body py-2 small text-body-secondary">
+          Waiting for Koko, who keeps the points. Answers you give now will be counted later.
+        </div>
+      </section>
+    )
+  }
   return (
     <section className="card mb-3" aria-label="Your points">
       <div className="card-body py-2">
         <div className="d-flex justify-content-between align-items-baseline gap-2">
-          <span className="fw-semibold">
-            Level {level.number}
-            <span className="fw-normal text-body-secondary">/{LEVEL_COUNT}</span>: {level.name}
-          </span>
-          <span className="text-nowrap">{score.points} pts</span>
+          <span className="fw-semibold">Koko level {koko.level}</span>
+          <span className="text-nowrap">⭐ {koko.points}</span>
         </div>
         <div
           className="progress my-2"
@@ -309,18 +331,23 @@ function ScoreCard({ score }: { score: Score }) {
           aria-label="Progress to the next level"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={level.percent}
+          aria-valuenow={levelPercent(koko)}
           style={{ height: 6 }}
         >
-          <div className="progress-bar" style={{ width: `${level.percent}%` }} />
+          <div className="progress-bar" style={{ width: `${levelPercent(koko)}%` }} />
         </div>
         <div className="small text-body-secondary d-flex justify-content-between gap-2">
           <span>
-            {level.next
-              ? `${level.next.from - score.points} pts to ${level.next.name}`
-              : 'Top tier. The invoice is in the mail.'}
+            {koko.to - koko.xp} to level {koko.level + 1}
           </span>
-          <span className="text-nowrap">Best streak: {score.bestStreak}</span>
+          <span className="text-nowrap">
+            {koko.chests > 0 && (
+              <a className="me-2" href={`${KOKO}/#/album`}>
+                📦 {koko.chests}
+              </a>
+            )}
+            🔥 {koko.streak} {koko.streak === 1 ? 'day' : 'days'}
+          </span>
         </div>
       </div>
     </section>
@@ -329,35 +356,41 @@ function ScoreCard({ score }: { score: Score }) {
 
 function Home({
   progress,
-  score,
+  koko,
   difficulty,
   onDifficulty,
   onResetAll,
 }: {
   progress: Progress
-  score: Score
+  koko: KokoState | null
   difficulty: DifficultyFilter
   onDifficulty: (v: DifficultyFilter) => void
   onResetAll: () => void
 }) {
   const total = allQuestions.length
+  const due = allQuestions.filter((q) => isDue(q, koko)).length
   return (
     <>
       <p className="text-body-secondary">
         {sections.length} sections, {total} exam-style questions. Answer order is shuffled on
-        every attempt, so memorizing “it was C” won’t save you. Your progress is saved on this
-        device.
+        every attempt, so memorizing “it was C” won’t save you. Points, levels
+        and reviews are saved in Koko, on this device.
       </p>
-      <ScoreCard score={score} />
+      <ScoreCard koko={koko} />
       <div className="mb-3">
         <div className="small text-body-secondary mb-1">Difficulty</div>
         <DifficultyPicker value={difficulty} onChange={onDifficulty} />
       </div>
       <div className="d-grid">
         <a className="btn btn-primary btn-lg" href={href({ name: 'mix' })}>
-          Random mix of {MIX_SIZE} questions
+          Mix of {MIX_SIZE} questions
         </a>
       </div>
+      <p className="small text-body-secondary mt-2 mb-0">
+        {due > 0
+          ? `${due} due for review. They come first, because forgetting is free and the exam is not.`
+          : 'Reviews that are due come first, then questions you have not seen yet.'}
+      </p>
       {domains.map((domain) => (
         <section key={domain.id} className="mt-4">
           <h2 className="h6 d-flex justify-content-between align-items-baseline gap-2">
@@ -373,6 +406,7 @@ function Home({
                 const session = loadSession(key)
                 const count = filterQuestions(s.questions, difficulty).length
                 const inProgress = session && session.attempts.length > 0 && session.index < count
+                const { known, medal } = mastery(s, koko)
                 const ok = result && result.correct === result.total
                 return (
                   <div key={s.id} className="list-group-item p-0 d-flex">
@@ -380,10 +414,17 @@ function Home({
                       className="list-group-item-action flex-grow-1 min-w-0 px-3 py-2 text-decoration-none rounded-start"
                       href={href({ name: 'quiz', sectionId: s.id })}
                     >
-                      <div className="fw-semibold text-body">{s.title}</div>
+                      <div className="fw-semibold text-body">
+                        {s.title} {MEDALS[medal]}
+                      </div>
                       <div className="small text-body-secondary">{s.summary}</div>
                       <div className="small mt-1 d-flex flex-wrap gap-2 align-items-center">
                         <span className="text-body-secondary">{count} questions</span>
+                        {known > 0 && (
+                          <span className="text-body-secondary">
+                            you know {known}/{s.questions.length}
+                          </span>
+                        )}
                         {inProgress && (
                           <span className="badge text-bg-info">
                             in progress {session.attempts.length}/{count}

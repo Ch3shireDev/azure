@@ -1,9 +1,7 @@
-import { EMPTY_SCORE, type Score } from './score'
 import type { Difficulty } from './types'
 
 const RESULTS_KEY = 'ai200-quiz-progress-v1'
 const SESSION_PREFIX = 'ai200-quiz-session-v1:'
-const SCORE_KEY = 'ai200-quiz-score-v1'
 const DIFFICULTY_KEY = 'ai200-quiz-difficulty-v1'
 
 export interface SectionResult {
@@ -19,7 +17,7 @@ export interface QuizSession {
   questionIds: string[]
   orders: Record<string, string[]>
   index: number
-  attempts: { questionId: string; chosenId: string; correct: boolean; points?: number }[]
+  attempts: { questionId: string; chosenId: string; correct: boolean; points?: number; times?: number }[]
 }
 
 function read<T>(key: string, fallback: T): T {
@@ -65,19 +63,11 @@ export function clearSession(key: string) {
   }
 }
 
-export function loadScore(fallback: Score = EMPTY_SCORE): Score {
-  return read<Score>(SCORE_KEY, fallback)
-}
-
-export function saveScore(score: Score) {
-  write(SCORE_KEY, score)
-}
-
-/** Wipes points, results and every saved quiz run. Keeps the difficulty preference. */
+/** Wipes results and every saved quiz run. Keeps the difficulty preference. */
 export function resetAllProgress() {
   try {
     for (const key of Object.keys(localStorage)) {
-      if (key === RESULTS_KEY || key === SCORE_KEY || key.startsWith(SESSION_PREFIX)) {
+      if (key === RESULTS_KEY || key.startsWith(SESSION_PREFIX)) {
         localStorage.removeItem(key)
       }
     }
