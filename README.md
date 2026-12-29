@@ -8,7 +8,8 @@ Live: https://azure.koko.edu.pl/
 - Difficulty levels (easy / medium / hard) with a filter on the home page
 - Every question links to the section of a built-in article that covers it, plus Microsoft Learn in the explanation
 - Quiz runs are saved on the device, resumed on return, and can be reset per quiz or all at once
-- Points, levels, combo, day streak and spaced repetition shared with [Koko](https://koko.edu.pl/)
+- Points by difficulty with a streak bonus, 20 levels and confetti; wrong answers only end the streak
+- Also a module of [Koko](https://koko.edu.pl/#/azure), with Koko's level bar, combo, day streak and spaced repetition
 - Answer order is shuffled on every attempt
 - Review mode explains why the correct answer is right **and** why each distractor is wrong
 - Markdown with syntax highlighting (Python, Bash, SQL, KQL, JSON...)

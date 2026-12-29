@@ -1,10 +1,12 @@
-import { kokoState } from './koko'
+let theme: 'auto' | 'light' | 'dark' = 'auto'
 
-/** Bootstrap 5.3 color modes: data-bs-theme follows Koko's setting, or the OS when Koko leaves it on auto. */
-export function applyColorScheme(root: HTMLElement = document.documentElement) {
-  const theme = kokoState()?.theme ?? 'auto'
+/** Bootstrap 5.3 color modes: data-bs-theme follows the OS, unless Koko shows the app and has its own setting. */
+export function applyColorScheme(next = theme, root: HTMLElement = document.documentElement) {
+  theme = next
   const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches
-  root.setAttribute('data-bs-theme', theme === 'auto' ? (dark ? 'dark' : 'light') : theme)
+  const mode = theme === 'auto' ? (dark ? 'dark' : 'light') : theme
+  root.setAttribute('data-bs-theme', mode)
+  root.style.colorScheme = mode
 }
 
 export function syncColorScheme() {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Question } from '../lib/types'
 import { shuffle } from '../lib/shuffle'
+import { inKoko, showLesson } from '../lib/koko'
 import { LETTERS } from '../lib/letters'
 import { clearSession, loadSession, saveSession, type QuizSession } from '../lib/progress'
 import { AnswerReview } from './AnswerReview'
@@ -78,6 +79,24 @@ export function Quiz({
     }
   }, [storageKey, initial.questionIds, orders, index, attempts])
 
+  // Koko's lesson bar, when Koko shows the app.
+  const lesson = index < questions.length
+  const hit = Boolean(attempts[index]?.correct)
+  useEffect(() => {
+    showLesson(
+      lesson
+        ? {
+            value: attempts.length,
+            max: questions.length,
+            combo: comboOf(attempts),
+            hit,
+            points: attempts.reduce((sum, a) => sum + (a.points ?? 0), 0),
+          }
+        : null,
+    )
+  }, [lesson, hit, attempts, questions.length])
+  useEffect(() => () => showLesson(null), [])
+
   function restart() {
     if (storageKey) clearSession(storageKey)
     onRestart?.()
@@ -100,7 +119,6 @@ export function Quiz({
   const byId = new Map(question.answers.map((a) => [a.id, a]))
   const attempt = attempts.find((a) => a.questionId === question.id)
   const correctLetter = LETTERS[order.findIndex((id) => byId.get(id)?.correct)]
-  const combo = comboOf(attempts)
   const isLast = index === questions.length - 1
 
   function submit() {
@@ -132,34 +150,31 @@ export function Quiz({
           {attempts.length} correct so far.
         </div>
       )}
-      <div className="d-flex align-items-center gap-3 small text-body-secondary mb-2">
-        <span className="text-nowrap">
-          Question {index + 1} / {questions.length}
-        </span>
-        <div
-          className="progress flex-grow-1"
-          role="progressbar"
-          aria-label="Progress"
-          aria-valuemin={0}
-          aria-valuemax={questions.length}
-          aria-valuenow={attempts.length}
-          style={{ height: 6 }}
-        >
+      {!inKoko() && (
+        <div className="d-flex align-items-center gap-3 small text-body-secondary mb-2">
+          <span className="text-nowrap">
+            Question {index + 1} / {questions.length}
+          </span>
           <div
-            className="progress-bar"
-            style={{ width: `${(attempts.length / questions.length) * 100}%` }}
-          />
+            className="progress flex-grow-1"
+            role="progressbar"
+            aria-label="Progress"
+            aria-valuemin={0}
+            aria-valuemax={questions.length}
+            aria-valuenow={attempts.length}
+            style={{ height: 6 }}
+          >
+            <div
+              className="progress-bar"
+              style={{ width: `${(attempts.length / questions.length) * 100}%` }}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="d-flex align-items-center gap-2 mb-2">
         <DifficultyBadge difficulty={question.difficulty} />
-        {combo > 1 && (
-          <span key={combo} className="small fw-semibold pop">
-            ⚡ {combo} {combo >= 3 && `x${combo >= 6 ? 3 : 2}`}
-            <span className="visually-hidden"> correct in a row</span>
-          </span>
-        )}
+        {inKoko() && <h2 className="small text-body-secondary m-0">{title}</h2>}
         {onRestart && (
           <button
             type="button"

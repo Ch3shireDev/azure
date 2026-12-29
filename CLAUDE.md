@@ -10,7 +10,7 @@ Mobile-first PWA with exam-style practice questions for **Microsoft Azure AI-200
 - `vite-plugin-pwa` (autoUpdate service worker, manifest in `vite.config.ts`).
 - Vitest + Testing Library (jsdom).
 - Hash routing (`#/quiz/<id>`, `#/review/<id>`, `#/mix`, `#/articles`, `#/article/<id>/<anchor>`), no router library.
-- `localStorage` (`src/lib/progress.ts`): last results, the in-progress run per quiz key `<section>:<difficulty>` (resumed on return, only if the question ids match), and the difficulty filter. "Reset quiz" clears one run, "Reset all progress" clears results, runs and the Azure answers kept in Koko, but not Koko points.
+- `localStorage` (`src/lib/progress.ts`): last results, the app's own points and streak (`src/lib/score.ts`), the in-progress run per quiz key `<section>:<difficulty>` (resumed on return, only if the question ids match), and the difficulty filter. "Reset quiz" clears one run, "Reset all progress" clears results and runs, plus the own points, or in Koko mode the Azure answers kept in Koko (never Koko points).
 
 ## Commands
 
@@ -25,9 +25,11 @@ Base path defaults to `/` (live: https://azure.koko.edu.pl/); override with `BAS
 
 ## Part of Koko
 
-The app lives at https://azure.koko.edu.pl/ (custom domain in the repo's Pages settings) and wears the look of [Koko](https://koko.edu.pl/): `src/koko.css` mirrors the colors and shapes of `src/style.css` in koko.edu.pl on top of Bootstrap. Koko's start screen links here, and the arrow on the home page leads back.
+The app lives at https://azure.koko.edu.pl/ (custom domain in the repo's Pages settings) and wears the look of [Koko](https://koko.edu.pl/): `src/koko.css` mirrors, for the standalone mode, the colors and shapes of `src/style.css` in koko.edu.pl on top of Bootstrap. Koko's start screen links here, and the arrow on the home page leads back.
 
-**Koko keeps the points, level, combo rules, day streak, chests and spaced repetition** (`src/lib/koko.ts`). Subdomains do not share `localStorage`, so a hidden iframe of `https://koko.edu.pl/azure-most.html` receives every answer via `postMessage`, counts it under Koko's rules and saves it in Koko's progress (`src/azure.ts` in the koko.edu.pl repo; publish Koko first when the protocol changes). Unsent answers wait in an outbox. Do not add scoring rules here. To run both locally: `VITE_KOKO=http://localhost:<port> npm run build` against `npm run preview` in koko.edu.pl; its bridge accepts any localhost port. Question ids are keys of review cards, so never change them.
+**Two modes.** Opened directly, the app stands alone with its own points and 20 levels (`src/lib/score.ts`) and never contacts Koko. Koko shows it as a module at `https://koko.edu.pl/#/azure`: an iframe with `/?koko` (`inKoko()` in `src/lib/koko.ts`) under Koko's real bars. Check both modes after UI changes.
+
+**Inside Koko, never copy Koko's features here.** The level bar, lesson bar, combo, points, day streak, chests, spaced repetition, paper and colors all come from Koko, so its updates show up without touching this repo. The app hides its own bars, sends `view` and `lesson` (what Koko's bars should show) and `answer`, `finish` and `reset` (Koko counts and saves them) via `postMessage`; the other side is `src/AzureScreen.tsx` and `src/azure.ts` in koko.edu.pl. Publish this repo first when the messages change. To run both locally: `VITE_KOKO=http://localhost:<koko port> npm run build` here and `VITE_AZURE=http://localhost:<azure port> npm run build` in koko.edu.pl. Question ids are keys of review cards, so never change them.
 
 ## Quiz content (`src/data/sections/*.yaml`)
 

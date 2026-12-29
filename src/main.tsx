@@ -5,11 +5,11 @@ import './index.css'
 import '@fontsource-variable/nunito'
 import './koko.css'
 import App from './App.tsx'
-import { connectKoko } from './lib/koko'
+import { connectKoko, inKoko } from './lib/koko'
 import { syncColorScheme } from './lib/theme'
 
 syncColorScheme()
-connectKoko()
+if (inKoko()) await connectKoko()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

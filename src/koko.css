@@ -155,3 +155,19 @@ fieldset.list-group > .option.active {
   border-radius: 1rem;
   background: var(--card);
 }
+
+/* Shown inside Koko: its colors (set by lib/koko.ts) and its paper, which is visible through the frame. */
+:root[data-koko] {
+  --bs-body-bg: transparent;
+  --bs-body-color: var(--text);
+  --bs-secondary-color: var(--muted);
+  --bs-border-color: var(--line);
+  --bs-success-bg-subtle: var(--good-bg);
+  --bs-success-text-emphasis: var(--good);
+  --bs-danger-bg-subtle: var(--bad-bg);
+  --bs-danger-text-emphasis: var(--bad);
+}
+
+:root[data-koko] body::before {
+  display: none;
+}
