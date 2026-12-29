@@ -1,0 +1,157 @@
+/* Koko's comic notebook look, loaded only in the build embedded in Koko (see src/lib/koko.ts).
+   Colors and shapes mirror src/style.css in koko.edu.pl. Bootstrap variables first, a few shapes after. */
+
+:root {
+  --ink: #3b2a2f;
+  --accent: #0067b8;
+  --bs-body-font-family: 'Nunito Variable', system-ui, sans-serif;
+  --bs-body-bg: #fdf9f0;
+  --bs-body-bg-rgb: 253, 249, 240;
+  --bs-body-color: #2c2226;
+  --bs-body-color-rgb: 44, 34, 38;
+  --bs-secondary-color: #655a5f;
+  --bs-secondary-color-rgb: 101, 90, 95;
+  --bs-tertiary-bg: #f3ecdf;
+  --bs-tertiary-bg-rgb: 243, 236, 223;
+  --bs-border-color: #e6ddcf;
+  --bs-border-radius: 1.125rem;
+  --card: #fffefa;
+}
+
+[data-bs-theme='dark'] {
+  --ink: #7d849c;
+  --accent: #4cb0ff;
+  --bs-body-bg: #191c25;
+  --bs-body-bg-rgb: 25, 28, 37;
+  --bs-body-color: #f1eee6;
+  --bs-body-color-rgb: 241, 238, 230;
+  --bs-secondary-color: #b3b6c6;
+  --bs-secondary-color-rgb: 179, 182, 198;
+  --bs-tertiary-bg: #20242f;
+  --bs-tertiary-bg-rgb: 32, 36, 47;
+  --bs-border-color: #3c4152;
+  --card: #272b38;
+}
+
+/* Squared paper */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--accent) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, var(--accent) 1px, transparent 1px) 0 0 / 24px 24px;
+  opacity: 0.11;
+}
+
+html {
+  background: var(--bs-body-bg);
+}
+
+body {
+  background: none;
+}
+
+h1,
+h2,
+h3,
+.fw-semibold {
+  font-weight: 800 !important;
+}
+
+.app-container {
+  max-width: 36rem;
+}
+
+.app-navbar {
+  background: var(--card) !important;
+  border-bottom: 2.5px solid var(--ink) !important;
+}
+
+/* The "sticker": ink outline and a hard shadow that goes away when pressed. */
+.card,
+.list-group,
+.alert,
+.btn-lg {
+  border: 2.5px solid var(--ink);
+  border-radius: 1.125rem;
+}
+
+.card {
+  --bs-card-bg: var(--card);
+  --bs-card-cap-bg: var(--card);
+  overflow: hidden;
+}
+
+.list-group {
+  --bs-list-group-bg: var(--card);
+  overflow: hidden;
+}
+
+.list-group > .list-group-item {
+  border-width: 0 0 2px;
+  border-radius: 0;
+}
+
+.list-group > .list-group-item:last-child {
+  border-bottom-width: 0;
+}
+
+.btn {
+  --bs-btn-font-weight: 800;
+}
+
+.btn-lg {
+  --bs-btn-font-size: 1.0625rem;
+  min-height: 3.25rem;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 0 var(--ink);
+  transition:
+    transform 0.08s,
+    box-shadow 0.08s;
+}
+
+.btn-lg:not(.btn-primary) {
+  color: var(--bs-body-color);
+  background: var(--card);
+}
+
+.btn-lg:hover,
+.btn-lg:disabled,
+.btn-lg:active:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.btn-lg:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: none;
+}
+
+/* Each answer is a sticker of its own, as in a Koko lesson. */
+fieldset.list-group {
+  gap: 0.75rem;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+}
+
+fieldset.list-group > .option.list-group-item {
+  border: 2.5px solid var(--ink);
+  border-radius: 1.125rem;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+fieldset.list-group > .option.active {
+  border-color: var(--accent);
+  box-shadow: 0 4px 0 var(--accent);
+}
+
+.progress:not(.level-bar) {
+  height: 1rem !important;
+  border: 2.5px solid var(--ink);
+  border-radius: 1rem;
+  background: var(--card);
+}

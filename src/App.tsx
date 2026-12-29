@@ -19,6 +19,7 @@ import {
   type DifficultyFilter,
   type Progress,
 } from './lib/progress'
+import { inKoko } from './lib/koko'
 import { href, parseHash, useHash } from './lib/route'
 import { EMPTY_SCORE, LEVEL_COUNT, levelFor, scoreAnswer, type Score } from './lib/score'
 import { shuffle } from './lib/shuffle'
@@ -142,6 +143,11 @@ export default function App() {
     <>
       <nav className="navbar sticky-top bg-body-tertiary border-bottom app-navbar">
         <div className="container app-container">
+          {inKoko && route.name === 'home' && (
+            <a className="btn btn-link text-body px-2 me-1" href="/" aria-label="Back to Koko">
+              ←
+            </a>
+          )}
           {route.name !== 'home' && (
             <a className="btn btn-link text-body px-2 me-1" href="#/" aria-label="Back to all sections">
               ←

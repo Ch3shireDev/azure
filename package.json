@@ -6,12 +6,14 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:koko": "tsc -b && vite build --mode koko",
     "lint": "oxlint",
     "test": "vitest run",
     "test:watch": "vitest",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/nunito": "^6.0.1",
     "bootstrap": "^5.3.9",
     "github-slugger": "^2.0.0",
     "highlight.js": "^11.12.0",

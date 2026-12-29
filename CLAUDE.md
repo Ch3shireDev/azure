@@ -19,9 +19,18 @@ npm run dev      # dev server (served under the base path)
 npm test         # vitest run
 npm run lint     # oxlint
 npm run build    # tsc -b && vite build
+npm run build:koko  # the copy embedded in Koko, see below
 ```
 
 Base path defaults to `/azure/` (live: https://ch3shiredev.github.io/azure/); override with `BASE_PATH`. CI (`.github/workflows/deploy.yml`) runs lint + tests + build on every push/PR and deploys `master` to GitHub Pages (repo setting: Pages → Source: GitHub Actions).
+
+## Embedded in Koko
+
+This repo is also the `azure/` folder of [koko.edu.pl](https://github.com/Ch3shireDev/koko.edu.pl) (a git subtree), served at koko.edu.pl/azure/ and linked from Koko's start screen.
+
+- `npm run build:koko` builds that copy: entry `src/main.koko.tsx` = the same app + Koko's look (`src/koko.css`), a "Back to Koko" arrow, Koko's light/dark setting (`src/lib/koko.ts`), and no service worker or manifest (Koko's service worker caches the files). The normal build contains none of it.
+- Changes travel both ways with commands run **in the koko.edu.pl repo**: `npm run azure:pull` and `npm run azure:push`. A push to this repo does not update Koko by itself.
+- Progress is stored per site, so github.io and koko.edu.pl keep separate points and runs. Keep `localStorage` keys prefixed with `ai200-`: Koko shares the storage.
 
 ## Quiz content (`src/data/sections/*.yaml`)
 
