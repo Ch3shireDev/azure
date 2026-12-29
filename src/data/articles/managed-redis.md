@@ -1,6 +1,6 @@
 # Azure Managed Redis for AI-200: survival course
 
-> As of December 2026. Azure Managed Redis is the current Redis offering on Azure (Redis Enterprise under the hood, Redis 7.4 by default). The exam uses it in three roles: a **cache** in front of a database, a light **message log**, and a **vector store** for semantic caching.
+> As of December 2026. Azure Managed Redis is the current Redis offering on Azure (Redis Enterprise under the hood, Redis 7.4 by default[^](https://learn.microsoft.com/azure/redis/overview#redis-version)). The exam uses it in three roles: a **cache** in front of a database, a light **message log**, and a **vector store** for semantic caching.
 
 ## Map in 30 seconds
 
@@ -24,14 +24,16 @@
 | Compute Optimized | 2:1 | maximum throughput |
 | Flash Optimized | RAM + NVMe | very large, cost-sensitive caches; no RediSearch |
 
-**High availability** (HA) places primary and replica shards on at least two nodes, across availability zones where the region has them. Disabling HA lowers the price, but there is no replica: a node failure or maintenance means downtime and data loss. That is acceptable for dev/test and nothing else.
+Source: tiers and SKUs[^](https://learn.microsoft.com/azure/redis/overview#tiers-and-skus-at-a-glance), modules per tier[^](https://learn.microsoft.com/azure/redis/redis-modules#scope-of-redis-modules).
+
+**High availability** (HA) places primary and replica shards on at least two nodes, across availability zones where the region has them.[^](https://learn.microsoft.com/azure/redis/architecture) Disabling HA lowers the price, but there is no replica: a node failure or maintenance means downtime and data loss.[^](https://learn.microsoft.com/azure/redis/overview#high-availability) That is acceptable for dev/test and nothing else. You can enable HA later, but you cannot disable it on an existing instance.[^](https://learn.microsoft.com/azure/redis/architecture#running-without-high-availability-mode-enabled)
 
 HA is not a backup. For recovery after losing both copies, add **persistence**:
 
 - **RDB**: periodic snapshots. Cheap, but you lose everything since the last snapshot.
-- **AOF**: a log of every write, saved once per second. Smaller loss, more overhead.
+- **AOF**: a log of every write, saved once per second. Smaller loss, more overhead.[^](https://learn.microsoft.com/azure/redis/how-to-persistence#types-of-data-persistence-in-redis)
 
-Persistence files restore the *same* cache only. To move data between caches, use import/export.
+Persistence files restore the *same* cache only. To move data between caches, use import/export.[^](https://learn.microsoft.com/azure/redis/how-to-persistence)
 
 ## Connecting
 
@@ -39,7 +41,7 @@ Persistence files restore the *same* cache only. To move data between caches, us
 
 Opening a TCP connection, negotiating TLS and authenticating costs far more than a `GET`. An app that connects per request sees latency spikes and exhausts the connection limit.
 
-Create **one long-lived client** (or pool) at startup and share it:
+Create **one long-lived client** (or pool) at startup and share it[^](https://learn.microsoft.com/azure/redis/best-practices-connection#using-forcereconnect-with-stackexchangeredis):
 
 ```python
 import redis
@@ -51,7 +53,7 @@ def handler(pid: str):
     return r.get(f"product:{pid}")   # same client on every request
 ```
 
-Add sensible timeouts and retry with exponential backoff, because failovers do drop connections. Azure Managed Redis listens on port **10000**.
+Add sensible timeouts and retry with exponential backoff, because failovers do drop connections.[^](https://learn.microsoft.com/azure/redis/best-practices-connection#retry-commands) Azure Managed Redis listens on port **10000**.[^](https://learn.microsoft.com/azure/redis/architecture#cluster-policies)
 
 ### Entra ID authentication
 
@@ -59,10 +61,10 @@ To drop shared secrets, authenticate with **Microsoft Entra ID**:
 
 1. Enable a managed identity on the app.
 2. Add that identity as a user under **Authentication** on the Redis instance.
-3. The client gets a token for `https://redis.azure.com/.default` and connects with user = the identity's **object ID** and password = the **token**.
-4. Refresh the token and send `AUTH` again before it expires (at least three minutes early). The `redis-entraid` helper does it for you.
+3. The client gets a token for `https://redis.azure.com/.default` and connects with user = the identity's **object ID** and password = the **token**.[^](https://learn.microsoft.com/azure/redis/entra-for-authentication#microsoft-entra-client-workflow)
+4. Refresh the token and send `AUTH` again before it expires (at least three minutes early).[^](https://learn.microsoft.com/azure/redis/entra-for-authentication#best-practices-for-microsoft-entra-authentication) The `redis-entraid` helper does it for you.
 
-Entra authentication works only over TLS, and Entra **groups** are not supported. Afterwards, disable access keys.
+Entra authentication works only over TLS, and Entra **groups** are not supported.[^](https://learn.microsoft.com/azure/redis/entra-for-authentication#prerequisites-and-limitations) Afterwards, disable access keys.[^](https://learn.microsoft.com/azure/redis/entra-for-authentication#disable-access-key-authentication-on-your-cache)
 
 ## Data types: pick by access pattern
 
@@ -75,7 +77,7 @@ Entra authentication works only over TLS, and Entra **groups** are not supported
 | **Sorted set** | `ZADD`, `ZREVRANGE` | leaderboards, ranking by score |
 | Stream | `XADD`, `XREADGROUP` | durable event log |
 
-A leaderboard is always a **sorted set**: every member has a score and Redis keeps the order on write, so the top 10 is a cheap range read.
+A leaderboard is always a **sorted set**: every member has a score and Redis keeps the order on write[^](https://redis.io/docs/latest/develop/data-types/sorted-sets/#updating-the-score-leaderboards), so the top 10 is a cheap range read.
 
 ```text
 ZADD leaderboard 4200 player:7
@@ -96,15 +98,17 @@ Every cache entry should expire, so stale data disappears even when invalidation
 | `PERSIST key` | remove the expiry |
 | `TTL key` | seconds left |
 
+The options come from the `SET` command reference[^](https://redis.io/docs/latest/commands/set/#optional-arguments).
+
 `SET` followed by a separate `EXPIRE` is not atomic: a crash between them leaves a key that never expires.
 
 How to read `TTL`:
 
 - a positive number: seconds left,
 - **`-1`**: the key exists but has **no expiry**,
-- **`-2`**: the key does not exist.
+- **`-2`**: the key does not exist.[^](https://redis.io/docs/latest/commands/ttl/)
 
-A plain `SET` without `KEEPTTL` also clears an existing TTL. That is a classic source of `-1`.
+A plain `SET` without `KEEPTTL` also clears an existing TTL.[^](https://redis.io/docs/latest/commands/set/) That is a classic source of `-1`.
 
 ### Fixed and sliding expiration
 
@@ -122,13 +126,13 @@ GETEX session:abc EX 1200       # sliding: read and restart the 20 minutes
 
 With sliding expiration, a popular key may **never** expire, so it can stay stale for as long as people read it. "Must disappear 5 minutes after creation, however often it is read" means **fixed**.
 
-Expiration is not eviction: a key **expires** because its TTL reached zero, and it is **evicted** because memory ran out.
+Expiration is not eviction[^](https://learn.microsoft.com/azure/redis/best-practices-memory-management#keys-expiration): a key **expires** because its TTL reached zero, and it is **evicted** because memory ran out.
 
 ## Caching patterns
 
 ### Cache-aside
 
-The application owns the logic, and Redis knows nothing about the database:
+The application owns the logic, and Redis knows nothing about the database[^](https://learn.microsoft.com/azure/architecture/patterns/cache-aside#solution):
 
 ```python
 def get_product(pid: str):
@@ -150,7 +154,7 @@ def update_product(pid: str, data: dict):
     r.delete(f"product:{pid}")       # 2. then drop the cached copy
 ```
 
-- **Database first.** If you delete the key first, a concurrent reader can reload the old row before the update commits.
+- **Database first.**[^](https://learn.microsoft.com/azure/architecture/patterns/cache-aside#example) If you delete the key first, a concurrent reader can reload the old row before the update commits.
 - **Delete, do not overwrite.** Two writers overwriting the cache can finish in the wrong order and leave the older value.
 - **Keep the TTL.** If step 2 fails, the TTL limits how long the stale value lives.
 
@@ -162,7 +166,7 @@ def update_product(pid: str, data: dict):
 | **Write-through** | update the database **and** the cache together | reads stay fast; you cache data nobody may read |
 | Write-behind | update the cache, persist later | fastest writes, risk of data loss |
 
-"Reads must be fast immediately after an update" points to **write-through**.
+"Reads must be fast immediately after an update" points to **write-through**.[^](https://learn.microsoft.com/azure/architecture/patterns/cache-aside#problems-and-considerations)
 
 ### Cache stampede
 
@@ -176,7 +180,7 @@ A lock protects **one** hot key. Jitter protects **many** keys that were loaded 
 
 ## Eviction policies
 
-`maxmemory-policy` decides what happens when memory is full:
+`maxmemory-policy` decides what happens when memory is full[^](https://redis.io/docs/latest/develop/reference/eviction/):
 
 | Policy | Candidates for eviction |
 |---|---|
@@ -186,12 +190,12 @@ A lock protects **one** hot key. Jitter protects **many** keys that were loaded 
 
 LRU evicts the least **recently** used key, LFU the least **frequently** used one.
 
-The trap: **`volatile-lru` is the default** on Azure Managed Redis. If the app writes keys without a TTL, there is nothing to evict, and writes fail with `OOM command not allowed when used memory > 'maxmemory'`, exactly like `noeviction`.
+The trap: **`volatile-lru` is the default** on Azure Managed Redis.[^](https://learn.microsoft.com/azure/redis/best-practices-memory-management#eviction-policy) If the app writes keys without a TTL, there is nothing to evict, and writes fail with `OOM command not allowed when used memory > 'maxmemory'`, exactly like `noeviction`.
 
 - Pure cache: **`allkeys-lru`**.
 - Cache mixed with data that must stay: `volatile-lru`, and a TTL on every cache key.
 
-Alert on **Used Memory Percentage** and scale up when it stays above 75%.
+Alert on **Used Memory Percentage** and scale up when it stays above 75%.[^](https://learn.microsoft.com/azure/redis/best-practices-memory-management#monitor-memory-usage)
 
 ## Pub/Sub vs Streams
 
@@ -201,7 +205,7 @@ Alert on **Used Memory Percentage** and scale up when it stays above 75%.
 | Offline consumer | loses the message | reads it later |
 | Work splitting | every subscriber gets everything | a consumer group splits entries |
 | Acknowledgment | none | `XACK` |
-| Delivery | at-most-once | at-least-once |
+| Delivery | at-most-once[^](https://redis.io/docs/latest/develop/pubsub/#delivery-semantics) | at-least-once[^](https://redis.io/docs/latest/develop/data-types/streams/#claiming-and-the-delivery-counter) |
 
 Use Pub/Sub for "tell everyone who is online right now", such as invalidating local caches. Use Streams when a job must not be lost while a worker restarts.
 
@@ -216,9 +220,9 @@ XREADGROUP GROUP embedders worker-1 COUNT 10 BLOCK 5000 STREAMS jobs >
 XACK jobs embedders 1700000000000-0
 ```
 
-1. `XREADGROUP ... >` delivers new entries to **one** consumer in the group and records them in its **pending entries list**.
+1. `XREADGROUP ... >` delivers new entries to **one** consumer in the group and records them in its **pending entries list**.[^](https://redis.io/docs/latest/develop/data-types/streams/#consumer-groups)
 2. `XACK` removes an entry from that list after processing.
-3. If a worker dies, its entries stay pending. `XPENDING` lists them, and **`XAUTOCLAIM`** moves entries idle for longer than a threshold to another worker.
+3. If a worker dies, its entries stay pending. `XPENDING` lists them, and **`XAUTOCLAIM`** moves entries idle for longer than a threshold to another worker.[^](https://redis.io/docs/latest/develop/data-types/streams/#automatic-claiming)
 
 An entry can therefore be processed twice, so handlers must be **idempotent**.
 
@@ -243,11 +247,11 @@ if count > 100:
     raise TooManyRequests()
 ```
 
-The broken version has a second bug: every `SET ... EX 60` restarts the window. For longer atomic sequences, use `MULTI`/`EXEC` or a Lua script.
+The broken version has a second bug: every `SET ... EX 60` restarts the window. For longer atomic sequences, use `MULTI`/`EXEC` or a Lua script.[^](https://redis.io/docs/latest/commands/incr/#pattern-rate-limiter-2)
 
 ## Vector search
 
-Vector search comes from the **RediSearch** module. With Redis 7.4, modules are chosen **when you create the instance** and cannot be added later. RediSearch needs the Enterprise or Non-clustered clustering policy (not OSS) and is not available in the Flash Optimized tier.
+Vector search comes from the **RediSearch** module. With Redis 7.4, modules are chosen **when you create the instance** and cannot be added later[^](https://learn.microsoft.com/azure/redis/redis-modules#adding-modules-to-your-cache). (Redis 8.2, still in preview, includes them all.) RediSearch needs the Enterprise or Non-clustered clustering policy (not OSS) and is not available in the Flash Optimized tier.[^](https://learn.microsoft.com/azure/redis/redis-modules#redisearch)[^](https://learn.microsoft.com/azure/redis/redis-modules#scope-of-redis-modules)
 
 ### Creating a vector index
 
@@ -261,11 +265,11 @@ FT.CREATE idx ON HASH PREFIX 1 doc:
 - `ON HASH PREFIX 1 doc:` indexes every hash whose key starts with `doc:`.
 - `6` is the number of attribute arguments that follow (three name/value pairs).
 - `DIM` must match the embedding model, and the field holds raw float32 bytes.
-- **HNSW** is approximate and fast. **FLAT** is exact and scans everything, fine for small sets.
+- **HNSW** is approximate and fast. **FLAT** is exact and scans everything, fine for small sets.[^](https://learn.microsoft.com/azure/redis/overview-vector-similarity#index-and-search-methods)
 
 ### Filtered KNN queries
 
-The shape is `<filter>=>[KNN k @field $param AS score]`:
+The shape is `<filter>=>[KNN k @field $param AS score]`[^](https://redis.io/docs/latest/develop/ai/search-and-query/vectors/):
 
 ```text
 FT.SEARCH idx "(@tenant:{acme})=>[KNN 5 @embedding $vec AS score]"
@@ -283,9 +287,9 @@ A normal cache needs an identical key. A **semantic cache** matches meaning, so 
 1. Embed the incoming prompt.
 2. Run a KNN search over cached prompt embeddings.
 3. If the best match is within the similarity threshold, return its stored answer without calling the LLM.
-4. Otherwise call the LLM and store prompt embedding + answer with a TTL.
+4. Otherwise call the LLM and store prompt embedding + answer with a TTL.[^](https://learn.microsoft.com/azure/redis/tutorial-semantic-cache#how-semantic-caching-works)
 
-The **threshold** is the main knob: too loose returns wrong answers, too strict never hits. Filter by tenant or user as well, or one customer will get another customer's answer.
+The **threshold** is the main knob: too loose returns wrong answers, too strict never hits. Filter by tenant or user as well, or one customer will get another customer's answer.[^](https://learn.microsoft.com/azure/redis/tutorial-semantic-cache#how-semantic-caching-works)
 
 ## Exam traps
 

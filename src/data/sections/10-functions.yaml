@@ -52,9 +52,9 @@ questions:
           `@app.route` defines an **HTTP** trigger. It has no `trigger` parameter for switching to Service Bus; this function would only answer HTTP requests.
     explanation: |-
       Python v2 programming model:
-      - everything lives in `function_app.py` (or blueprints), with **no** `function.json`,
+      - everything lives in `function_app.py` (or blueprints), with **no** `function.json`,[^](https://learn.microsoft.com/azure/azure-functions/functions-reference-python)
       - `app = func.FunctionApp()`, triggers and bindings are decorators,
-      - one trigger per function, any number of input/output bindings.
+      - one trigger per function, any number of input/output bindings.[^](https://learn.microsoft.com/azure/azure-functions/functions-triggers-bindings)
 
       ```python
       import azure.functions as func
@@ -68,7 +68,7 @@ questions:
           out.set(func.Document.from_json(msg.get_body().decode()))
       ```
 
-      Identity-based connections: `<prefix>__fullyQualifiedNamespace` for Service Bus, `<prefix>__accountEndpoint` for Cosmos DB, plus an RBAC role (e.g. Azure Service Bus Data Receiver).
+      Identity-based connections: `<prefix>__fullyQualifiedNamespace` for Service Bus, `<prefix>__accountEndpoint` for Cosmos DB, plus an RBAC role (e.g. Azure Service Bus Data Receiver).[^](https://learn.microsoft.com/azure/azure-functions/manage-connections)
   - id: func-hosting-plan
     difficulty: easy
     article: functions#which-plan-when
@@ -100,11 +100,11 @@ questions:
         why: |-
           You pay for the App Service plan whether functions run or not, and scaling is manual or autoscale-rule based, not event-driven. No scale to zero.
     explanation: |-
-      Azure Functions hosting plans:
+      Azure Functions hosting plans[^](https://learn.microsoft.com/azure/azure-functions/functions-scale#overview-of-plans):
 
       | Plan | Scale to zero | VNet | Notes |
       |---|---|---|---|
-      | **Flex Consumption** | ✓ | ✓ | recommended serverless option, Linux, always-ready instances optional |
+      | **Flex Consumption** | ✓ | ✓ | recommended serverless option, Linux, always-ready instances optional[^](https://learn.microsoft.com/azure/azure-functions/flex-consumption-plan) |
       | Consumption | ✓ | ✗ | legacy |
       | Premium (EP) | ✗ | ✓ | warm instances, no cold start |
       | Dedicated | ✗ | ✓ | runs on an App Service plan |
@@ -140,7 +140,7 @@ questions:
     explanation: |-
       Cosmos DB **change feed**:
       - an ordered log of inserts and updates per partition key range,
-      - deletes are not included in "latest version" mode (use soft-delete with TTL instead),
+      - deletes are not included in "latest version" mode (use soft-delete with TTL instead),[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-cosmosdb-v2-trigger)
       - consumed via the change feed processor or the Azure Functions trigger.
 
       The **lease container** stores a checkpoint for each partition key range and distributes ranges across function instances. Without it, there is no state and no scaling.
@@ -153,7 +153,7 @@ questions:
       def on_change(docs: func.DocumentList): ...
       ```
 
-      Several independent functions can read the same change feed as long as each one uses its own lease container (or its own lease prefix in a shared one).
+      Several independent functions can read the same change feed as long as each one uses its own lease container (or its own lease prefix in a shared one).[^](https://learn.microsoft.com/azure/cosmos-db/how-to-create-multiple-cosmos-db-triggers)
   - id: func-trigger-vs-binding
     difficulty: easy
     article: functions#triggers-and-bindings
@@ -179,7 +179,7 @@ questions:
         why: |-
           Bindings work in every hosting plan. They are a programming model feature, not a plan feature.
     explanation: |-
-      **Trigger**: what invokes the function (HTTP, timer, Service Bus, Event Grid, Cosmos DB, Blob...). Exactly one per function, and it can also provide input data. **Bindings**: declarative input or output connections (read a Cosmos DB document, write to a queue). In the Python v2 model both are decorators.
+      **Trigger**: what invokes the function (HTTP, timer, Service Bus, Event Grid, Cosmos DB, Blob...). Exactly one per function, and it can also provide input data.[^](https://learn.microsoft.com/azure/azure-functions/functions-triggers-bindings) **Bindings**: declarative input or output connections (read a Cosmos DB document, write to a queue). In the Python v2 model both are decorators.
   - id: func-local-settings
     difficulty: easy
     article: functions#localsettingsjson-vs-app-settings
@@ -205,9 +205,9 @@ questions:
         why: |-
           `local.settings.json` holds app settings in its `Values` section for local runs. It is excluded from publishing by default and should not be committed.
     explanation: |-
-      - **`local.settings.json`**: local-only app settings and connection strings (`Values`), not published.
+      - **`local.settings.json`**: local-only app settings and connection strings (`Values`), not published.[^](https://learn.microsoft.com/azure/azure-functions/functions-develop-local#local-settings-file)
       - **App settings** in Azure: the equivalent in the cloud, exposed as environment variables.
-      - **`host.json`**: runtime configuration shared by all functions in the app, deployed with the code.
+      - **`host.json`**: runtime configuration shared by all functions in the app, deployed with the code.[^](https://learn.microsoft.com/azure/azure-functions/functions-host-json)
   - id: func-publish
     difficulty: easy
     article: functions#deployment
@@ -233,7 +233,7 @@ questions:
         why: |-
           `func new` creates a new function from a template in the local project.
     explanation: |-
-      Core Tools commands: `func init` (new project), `func new` (new function), `func start` (run locally), `func azure functionapp publish <app>` (deploy). Alternatives: `az functionapp deployment source config-zip`, GitHub Actions, or VS Code.
+      Core Tools commands: `func init` (new project), `func new` (new function), `func start` (run locally), `func azure functionapp publish <app>` (deploy).[^](https://learn.microsoft.com/azure/azure-functions/functions-run-local) Alternatives: `az functionapp deployment source config-zip`, GitHub Actions, or VS Code.
   - id: func-timer-cron
     difficulty: easy
     article: functions#triggers-and-bindings
@@ -259,7 +259,7 @@ questions:
         why: |-
           ISO 8601 durations are not accepted as timer schedules in this form. Use NCRONTAB (a TimeSpan is only valid on App Service plans).
     explanation: |-
-      Timer triggers use **six-field NCRONTAB** expressions. Examples: `0 0 * * * *` every hour, `0 30 9 * * 1-5` at 9:30 on weekdays. The default time zone is UTC (configurable with `WEBSITE_TIME_ZONE` on some plans). Use `run_on_startup` carefully; it can cause unexpected executions.
+      Timer triggers use **six-field NCRONTAB** expressions.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-timer#ncrontab-expressions) Examples: `0 0 * * * *` every hour, `0 30 9 * * 1-5` at 9:30 on weekdays. The default time zone is UTC (configurable with `WEBSITE_TIME_ZONE`, but not on Linux in the Flex Consumption and Consumption plans).[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-timer#ncrontab-time-zones) Use `run_on_startup` carefully; it can cause unexpected executions.
   - id: func-http-auth-level
     difficulty: easy
     article: functions#triggers-and-bindings
@@ -283,9 +283,9 @@ questions:
         text: "A function key or host key"
         correct: true
         why: |-
-          Function-level authorization requires a function key or host key, passed as `?code=` or in the `x-functions-key` header.
+          Function-level authorization requires a function key or host key, passed as `?code=` or in the `x-functions-key` header.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger#api-key-authorization)
     explanation: |-
-      HTTP auth levels: **anonymous** (no key), **function** (function-specific or host key), **admin** (master key). Keys are shared secrets, so for real user authentication use App Service built-in authentication or API Management in front of the function.
+      HTTP auth levels: **anonymous** (no key), **function** (function-specific or host key), **admin** (master key).[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger#http-auth) Keys are shared secrets, so for real user authentication use App Service built-in authentication or API Management in front of the function.
   - id: func-http-throttling
     difficulty: medium
     article: functions#handling-a-high-volume-of-http-orders
@@ -313,7 +313,7 @@ questions:
         why: |-
           Tempting, but these are exactly the **defaults on the Consumption plan**, so writing them down changes nothing. They are also fixed limits that do not react to actual load.
     explanation: |-
-      The `extensions.http` section of `host.json`:
+      The `extensions.http` section of `host.json`[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook#hostjson-settings):
 
       | Property | Default (Consumption) | Purpose |
       |---|---|---|
@@ -323,7 +323,7 @@ questions:
       | `routePrefix` | `api` | URL prefix only |
       | `hsts`, `customHeaders` | off / none | security headers |
 
-      On Premium and Dedicated, dynamic throttles are off and both request limits are unbounded by default. Keyword: "peak load without compromising performance" → **dynamic throttles**.
+      On Premium and Dedicated, dynamic throttles are off and both request limits are unbounded by default.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook#hostjson-settings) Keyword: "peak load without compromising performance" → **dynamic throttles**.
   - id: func-sb-exception
     difficulty: medium
     article: functions#service-bus-trigger-retries-and-sessions
@@ -349,7 +349,7 @@ questions:
         why: |-
           One failing invocation does not stop the app. Other messages keep being processed.
     explanation: |-
-      With the default `autoCompleteMessages = true`, the Functions runtime completes the message on success and abandons it on exception. Service Bus then handles retries and dead-lettering. Make the function idempotent, and monitor the DLQ.
+      With the default `autoCompleteMessages = true`, the Functions runtime completes the message on success and abandons it on exception.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus-trigger#peeklock-behavior) Service Bus then handles retries and dead-lettering.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus-trigger#poison-messages) Make the function idempotent, and monitor the DLQ.
   - id: func-host-json
     difficulty: medium
     article: functions#service-bus-and-other-extension-settings
@@ -375,7 +375,7 @@ questions:
         why: |-
           Max delivery count controls retries before dead-lettering. It does not limit concurrent processing.
     explanation: |-
-      `host.json` example:
+      `host.json` example[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus#hostjson-settings):
 
       ```json
       {
@@ -386,7 +386,7 @@ questions:
       }
       ```
 
-      Total concurrency also depends on the number of instances, which some plans let you cap (for example maximum instance count).
+      Total concurrency also depends on the number of instances, which some plans let you cap (for example maximum instance count).[^](https://learn.microsoft.com/azure/azure-functions/event-driven-scaling#limit-scale-out)
   - id: func-identity-connection
     difficulty: medium
     article: functions#connections-and-identity
@@ -412,7 +412,7 @@ questions:
         why: |-
           Identity-based connections use a prefix plus properties. `<name>__fullyQualifiedNamespace = sb-ai.servicebus.windows.net` makes the runtime use the managed identity.
     explanation: |-
-      Identity-based connections in Functions use `<CONNECTION_NAME_PREFIX>__<property>` settings:
+      Identity-based connections in Functions use `<CONNECTION_NAME_PREFIX>__<property>` settings[^](https://learn.microsoft.com/azure/azure-functions/manage-connections):
 
       - Service Bus: `__fullyQualifiedNamespace`;
       - Storage: `__accountName` or `__blobServiceUri` / `__queueServiceUri`;
@@ -422,7 +422,7 @@ questions:
   - id: func-durable
     difficulty: medium
     article: functions#application-patterns
-    docs: https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-overview
+    docs: https://learn.microsoft.com/azure/durable-task/durable-functions/durable-functions-overview
     question: |-
       An ingestion workflow must **split a document into 200 chunks, embed them in parallel, then aggregate the results**, with reliable state even if instances restart. Which approach fits best?
     answers:
@@ -444,7 +444,7 @@ questions:
         why: |-
           Static state lives in one instance's memory. It is lost on restart and not shared across instances.
     explanation: |-
-      Durable Functions patterns: **function chaining**, **fan-out/fan-in**, **async HTTP APIs**, **monitor**, **human interaction**, **aggregator (entities)**. Orchestrators must be deterministic; I/O happens in activity functions.
+      Durable Functions fits work that fans out, runs long or waits for people[^](https://learn.microsoft.com/azure/durable-task/common/what-is-durable-task). Its patterns: **function chaining**, **fan-out/fan-in**, **async HTTP APIs**, **monitor**, **human interaction**, **aggregator (entities)**.[^](https://learn.microsoft.com/azure/durable-task/durable-functions/durable-functions-overview) Orchestrators must be deterministic; I/O happens in activity functions.[^](https://learn.microsoft.com/azure/durable-task/common/durable-task-code-constraints)
   - id: func-cosmos-output
     difficulty: medium
     article: functions#cosmos-db-trigger-and-output-binding
@@ -472,9 +472,9 @@ questions:
     explanation: |-
       Cosmos DB bindings:
 
-      - **trigger**: change feed of a container (needs a lease container);
+      - **trigger**: change feed of a container (needs a lease container);[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-cosmosdb-v2-trigger)
       - **input**: read a document by id/partition key or by query;
-      - **output**: write (upsert) one or more documents.
+      - **output**: write (upsert) one or more documents.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-cosmosdb-v2-output)
 
       In Python v2: `@app.cosmos_db_output(arg_name="doc", database_name=..., container_name=..., connection=...)`.
   - id: func-app-insights
@@ -502,7 +502,7 @@ questions:
         why: |-
           The connection string tells the Functions host where to send traces, requests, dependencies and exceptions.
     explanation: |-
-      Key Function App settings: `AzureWebJobsStorage` (runtime storage), `FUNCTIONS_WORKER_RUNTIME` (language), `FUNCTIONS_EXTENSION_VERSION` (`~4`), `APPLICATIONINSIGHTS_CONNECTION_STRING` (monitoring). Logging levels and sampling are tuned in `host.json` under `logging`.
+      Key Function App settings: `AzureWebJobsStorage` (runtime storage), `FUNCTIONS_WORKER_RUNTIME` (language), `FUNCTIONS_EXTENSION_VERSION` (`~4`), `APPLICATIONINSIGHTS_CONNECTION_STRING` (monitoring).[^](https://learn.microsoft.com/azure/azure-functions/functions-app-settings#applicationinsights_connection_string) Logging levels and sampling are tuned in `host.json` under `logging`.[^](https://learn.microsoft.com/azure/azure-functions/configure-monitoring)
   - id: func-http-timeout
     difficulty: hard
     article: functions#the-230-second-http-limit
@@ -528,7 +528,7 @@ questions:
         why: |-
           Keep-alive reuses connections between requests. It does not extend the maximum time for one response.
     explanation: |-
-      Two limits apply: the **function timeout** (`functionTimeout` in `host.json`, plan-dependent) and the **HTTP response limit of 230 seconds** from the front-end load balancer. For long work behind HTTP, use the **async request-reply** pattern: return 202 with a status URL, process in the background (Durable Functions or a queue), and let the client poll.
+      Two limits apply: the **function timeout** (`functionTimeout` in `host.json`, plan-dependent) and the **HTTP response limit of 230 seconds** from the front-end load balancer.[^](https://learn.microsoft.com/azure/azure-functions/functions-scale#timeout) For long work behind HTTP, use the **async request-reply** pattern: return 202 with a status URL, process in the background (Durable Functions or a queue), and let the client poll.
   - id: func-flex-blob
     difficulty: hard
     article: functions#blob-trigger-on-flex-consumption
@@ -554,7 +554,7 @@ questions:
         why: |-
           This setting does not exist for blob triggers, and concurrency is not what determines support on Flex.
     explanation: |-
-      The **Event Grid-based blob trigger** (`source="EventGrid"`) uses an Event Grid subscription on the storage account to invoke the function. It is required on Flex Consumption and recommended elsewhere for lower latency and better scale than the polling trigger.
+      The **Event Grid-based blob trigger** (`source="EventGrid"`) uses an Event Grid subscription on the storage account to invoke the function.[^](https://learn.microsoft.com/azure/azure-functions/functions-event-grid-blob-trigger) It is required on Flex Consumption and recommended elsewhere for lower latency and better scale than the polling trigger.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-storage-blob-trigger)
   - id: func-flex-features
     difficulty: hard
     article: functions#flex-consumption-in-detail
@@ -582,10 +582,10 @@ questions:
     explanation: |-
       Hosting plans in short:
 
-      - **Flex Consumption**: serverless, scale to zero, VNet, always-ready instances, per-function scaling, Linux.
+      - **Flex Consumption**: serverless, scale to zero, VNet, always-ready instances, per-function scaling, Linux.[^](https://learn.microsoft.com/azure/azure-functions/flex-consumption-plan)
       - **Consumption**: serverless, cold starts, no VNet (legacy for new apps).
-      - **Premium**: pre-warmed instances, VNet, no scale to zero, long executions.
-      - **Dedicated**: App Service plan, predictable cost, no scale to zero.
+      - **Premium**: pre-warmed instances, VNet, no scale to zero, long executions.[^](https://learn.microsoft.com/azure/azure-functions/functions-premium-plan)
+      - **Dedicated**: App Service plan, predictable cost, no scale to zero.[^](https://learn.microsoft.com/azure/azure-functions/dedicated-plan)
   - id: func-storage-dependency
     difficulty: hard
     article: functions#connections-and-identity
@@ -611,7 +611,7 @@ questions:
         why: |-
           The Functions host itself depends on the storage account (keys, timers, leases). Disabling keys breaks it, not only blob triggers.
     explanation: |-
-      The Functions host uses `AzureWebJobsStorage` for host keys, timer schedule locks, blob trigger receipts and more. With keys disabled, configure an **identity-based** host storage connection (`AzureWebJobsStorage__accountName` or service URIs) and assign the identity roles such as **Storage Blob Data Owner** (plus Queue/Table roles when used).
+      The Functions host uses `AzureWebJobsStorage` for host keys, timer schedule locks, blob trigger receipts and more.[^](https://learn.microsoft.com/azure/azure-functions/storage-considerations) With keys disabled, configure an **identity-based** host storage connection (`AzureWebJobsStorage__accountName` or service URIs) and assign the identity roles such as **Storage Blob Data Owner** (plus Queue/Table roles when used).[^](https://learn.microsoft.com/azure/azure-functions/storage-considerations#storage-account-connection-setting)[^](https://learn.microsoft.com/azure/azure-functions/manage-connections)
   - id: func-sb-sessions
     difficulty: hard
     article: functions#service-bus-trigger-retries-and-sessions
@@ -637,4 +637,4 @@ questions:
         why: |-
           The receive mode is not the problem. Session-enabled entities require a session receiver in either mode.
     explanation: |-
-      When `RequiresSession` is enabled on a queue or subscription, consumers must accept a session to receive. In Functions, set `isSessionsEnabled` (`is_sessions_enabled=True` in the Python v2 model). The runtime then locks one session at a time per worker and processes its messages in order; session concurrency is tuned with `maxConcurrentSessions` in `host.json`.
+      When `RequiresSession` is enabled on a queue or subscription, consumers must accept a session to receive. In Functions, set `isSessionsEnabled` (`is_sessions_enabled=True` in the Python v2 model).[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus-trigger#configuration) The runtime then locks one session at a time per worker and processes its messages in order; session concurrency is tuned with `maxConcurrentSessions` in `host.json`.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus#hostjson-settings)

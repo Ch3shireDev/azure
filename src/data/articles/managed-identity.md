@@ -17,9 +17,9 @@
 
 ## What a managed identity is
 
-It is a special **service principal** in Microsoft Entra ID, attached to an Azure resource. Azure creates and rotates its credentials, and nobody can see them. Your code asks a **local endpoint** for a token and sends the token to the target service.
+It is a special **service principal** in Microsoft Entra ID, attached to an Azure resource. Azure creates and rotates its credentials, and nobody can see them.[^](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview#what-are-managed-identities) Your code asks a **local endpoint** for a token and sends the token to the target service.
 
-It solves **authentication** (who are you). **Authorization** (what may you do) still needs a role assignment on every target. Managed identities cost nothing and do not encrypt data or open network access.
+It solves **authentication** (who are you). **Authorization** (what may you do) still needs a role assignment on every target. Managed identities cost nothing and do not encrypt data or open network access.[^](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview#what-are-managed-identities)
 
 ## System-assigned vs user-assigned
 
@@ -31,13 +31,15 @@ It solves **authentication** (who are you). **Authorization** (what may you do) 
 | Roles before the app exists | no | **yes** |
 | Best for | a single app that needs its own identity | shared permissions, frequent recreation, first deployment |
 
+Source: the two types compared[^](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview#differences-between-system-assigned-and-user-assigned-managed-identities).
+
 ### System-assigned lifecycle
 
 Delete the web app and its system-assigned identity goes too. Recreate the app **with the same name** and you get a **new** identity with a new principal ID, so every role must be assigned again.
 
 ### Sharing one user-assigned identity
 
-Several apps with the **same permissions**, or apps that a pipeline keeps deleting and recreating: create one user-assigned identity, grant the roles **once**, attach it to all of them. The role assignments survive.
+Several apps with the **same permissions**, or apps that a pipeline keeps deleting and recreating: create one user-assigned identity, grant the roles **once**, attach it to all of them. The role assignments survive.[^](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/managed-identity-best-practice-recommendations#using-user-assigned-identities-to-reduce-administration)
 
 The cost is isolation: every app with that identity has all of its permissions. Do not share it between apps with different needs.
 
@@ -45,7 +47,7 @@ The cost is isolation: every app with that identity has all of its permissions. 
 
 A Bicep template creates a container app that pulls from a private ACR with its **system-assigned** identity, and the first deployment fails. The identity does not exist until the app does, but the app needs AcrPull **while** it is being created.
 
-Break the circle with a **user-assigned** identity: create the identity → assign AcrPull → create the app with it. Retrying or adding `dependsOn` does not solve the order.
+Break the circle with a **user-assigned** identity: create the identity → assign AcrPull → create the app with it.[^](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/managed-identity-best-practice-recommendations#choosing-system-or-user-assigned-managed-identities) Retrying or adding `dependsOn` does not solve the order.
 
 ## Credentials in code
 
@@ -60,6 +62,8 @@ Break the circle with a **user-assigned** identity: create the identity → assi
 | 3 | **Managed identity** | Azure hosts |
 | 4+ | VS Code, **Azure CLI**, Azure PowerShell, Azure Developer CLI | developer machines |
 
+Source: the full chain in the docs[^](https://learn.microsoft.com/azure/developer/python/sdk/authentication/credential-chains#defaultazurecredential-overview).
+
 ```python
 from azure.identity import DefaultAzureCredential
 from azure.storage.blob import BlobServiceClient
@@ -69,7 +73,7 @@ client = BlobServiceClient("https://stdocs.blob.core.windows.net", DefaultAzureC
 
 ### Local development
 
-A laptop has no managed identity, so the chain moves on to **your `az login`** (or another developer tool). The code does not change, but **you** need the same data roles in the dev environment as the app has in Azure. "Works in Azure, 403 locally" usually means your own account has no data role.
+A laptop has no managed identity, so the chain moves on to **your `az login`** (or another developer tool).[^](https://learn.microsoft.com/azure/developer/python/sdk/authentication/local-development-dev-accounts) The code does not change, but **you** need the same data roles in the dev environment as the app has in Azure. "Works in Azure, 403 locally" usually means your own account has no data role.
 
 ### Choosing between identities
 
@@ -79,15 +83,15 @@ With **several user-assigned** identities attached, the credential does not know
 cred = DefaultAzureCredential(managed_identity_client_id="<client-id>")
 ```
 
-or set the environment variable **`AZURE_CLIENT_ID`**, which needs no code change. Use the *client ID*, not the principal (object) ID and not the resource ID. Without it, the system-assigned identity is used, if there is one.
+or set the environment variable **`AZURE_CLIENT_ID`**, which needs no code change. Use the *client ID*, not the principal (object) ID and not the resource ID. Without it, the system-assigned identity is used, if there is one.[^](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/managed-identities-faq#what-identity-will-imds-default-to-if-i-dont-specify-the-identity-in-the-request)
 
 ### Production credentials
 
-The chain is convenient but probes several sources and can silently pick the wrong one. In production, prefer something **deterministic** that fails at once:
+The chain is convenient but probes several sources and can silently pick the wrong one. In production, prefer something **deterministic** that fails at once[^](https://learn.microsoft.com/azure/developer/python/sdk/authentication/credential-chains#usage-guidance-for-defaultazurecredential):
 
 - `ManagedIdentityCredential(client_id=...)`, or
 - `ChainedTokenCredential(...)` with exactly the credentials you expect, or
-- `AZURE_TOKEN_CREDENTIALS=prod`, which removes developer tools from the default chain.
+- `AZURE_TOKEN_CREDENTIALS=prod`, which removes developer tools from the default chain.[^](https://learn.microsoft.com/azure/developer/python/sdk/authentication/credential-chains#exclude-a-credential-type-category)
 
 ## Identity-based connections in Functions
 
@@ -99,7 +103,7 @@ Triggers and bindings can use the identity too. `connection="SbConn"` is a **pre
 | Blob Storage | `StConn__blobServiceUri` | `https://stdocs.blob.core.windows.net` |
 | Cosmos DB | `CosmosConn__accountEndpoint` | `https://cosmos-ai.documents.azure.com:443/` |
 
-You need the setting **and** the role: receiving messages requires **Azure Service Bus Data Receiver**. For a user-assigned identity, add `SbConn__credential=managedidentity` and `SbConn__clientId=<client-id>`.
+You need the setting **and** the role: receiving messages requires **Azure Service Bus Data Receiver**. For a user-assigned identity, add `SbConn__credential=managedidentity` and `SbConn__clientId=<client-id>`.[^](https://learn.microsoft.com/azure/azure-functions/manage-connections)
 
 ## Role assignments
 
@@ -114,7 +118,7 @@ A valid token proves the identity and nothing more. With a 403, look for the mis
 
 ### Creating a role assignment
 
-A role assignment is **principal + role + scope**:
+A role assignment is **principal + role + scope**[^](https://learn.microsoft.com/azure/role-based-access-control/overview#how-azure-rbac-works):
 
 ```bash
 ID=$(az storage account show -n stdocs -g rg-ai --query id -o tsv)
@@ -128,11 +132,11 @@ az role assignment create --assignee <principal-id> \
 management group → subscription → resource group → resource
 ```
 
-Permissions flow **down**. A role on a resource group covers every resource in it, **including ones added later**. Key Vault Secrets User on a resource group with three vaults reads all three, plus tomorrow's fourth.
+Permissions flow **down**. A role on a resource group covers every resource in it, **including ones added later**.[^](https://learn.microsoft.com/azure/role-based-access-control/scope-overview) Key Vault Secrets User on a resource group with three vaults reads all three, plus tomorrow's fourth.
 
 ### Control plane vs data plane
 
-Role definitions separate **Actions** (manage the resource) from **DataActions** (use the data).
+Role definitions separate **Actions** (manage the resource) from **DataActions** (use the data).[^](https://learn.microsoft.com/azure/role-based-access-control/role-definitions#control-and-data-actions)
 
 | Role | Manage the account | Read blobs with Entra ID |
 |---|---|---|
@@ -144,21 +148,21 @@ That is why an **Owner** gets 403 when reading a blob. For data access, look for
 
 ### Least privilege
 
-The rule is the **narrowest role at the narrowest scope**. An identity that sends to Service Bus and reads secrets from one vault gets **two built-in roles**, each on its own resource: Azure Service Bus Data Sender and Key Vault Secrets User. Assignments add up. A custom role is for cases that no built-in role covers, and combining both permissions in one role would force a wider scope.
+The rule is the **narrowest role at the narrowest scope**. An identity that sends to Service Bus and reads secrets from one vault gets **two built-in roles**, each on its own resource: Azure Service Bus Data Sender and Key Vault Secrets User. Assignments add up.[^](https://learn.microsoft.com/azure/role-based-access-control/overview#multiple-role-assignments) A custom role is for cases that no built-in role covers, and combining both permissions in one role would force a wider scope.
 
 ## Troubleshooting
 
 ### 403 right after assigning a role
 
-Role assignments take **several minutes** to propagate, and tokens issued earlier stay cached. Wait and retry with backoff, also in deployment scripts. Changes to **group membership** of a managed identity can take hours, because tokens are cached for around 24 hours; assign roles to the identity directly.
+Role assignments can take **up to 10 minutes** to propagate[^](https://learn.microsoft.com/azure/role-based-access-control/troubleshooting#symptom---role-assignment-changes-are-not-being-detected), and tokens issued earlier stay cached. Wait and retry with backoff, also in deployment scripts. Changes to **group membership** of a managed identity can take hours, because tokens are cached for around 24 hours[^](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/managed-identity-best-practice-recommendations#limitation-of-using-managed-identities-for-authorization); assign roles to the identity directly.
 
 ### Identity not found
 
-A role assignment showing **"Identity not found"** and only an ID points to a principal that was **deleted**, often a system-assigned identity whose app was recreated. The assignment is an orphan and safe to remove. Assign the role again to the new identity.
+A role assignment showing **"Identity not found"** and only an ID points to a principal that was **deleted**[^](https://learn.microsoft.com/azure/role-based-access-control/troubleshooting#symptom---role-assignments-with-identity-not-found), often a system-assigned identity whose app was recreated. The assignment is an orphan and safe to remove. Assign the role again to the new identity.
 
 ### Moving to another tenant
 
-A managed identity lives in **one Entra tenant**. When a subscription is transferred to a different directory, its identities stop working and role assignments are deleted. **Recreate** the identities and roles after the transfer. For the same reason, a managed identity cannot access resources in another tenant directly.
+A managed identity lives in **one Entra tenant**. When a subscription is transferred to a different directory, its identities stop working and role assignments are deleted. **Recreate** the identities and roles after the transfer.[^](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/managed-identities-faq#will-managed-identities-be-recreated-automatically-if-i-move-a-subscription-to-another-directory) For the same reason, a managed identity cannot access resources in another tenant directly.[^](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/managed-identities-faq#can-i-use-a-managed-identity-to-access-a-resource-in-a-different-directorytenant)
 
 ## Tokens without an SDK
 
@@ -184,11 +188,11 @@ curl -H "Metadata: true" \
   "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://storage.azure.com/"
 ```
 
-The **`Metadata: true`** header is mandatory. App Service, Functions and Container Apps use a different endpoint, given by the `IDENTITY_ENDPOINT` and `IDENTITY_HEADER` environment variables. `ManagedIdentityCredential` detects which one to call.
+The **`Metadata: true`** header is mandatory.[^](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/how-to-use-vm-token#get-a-token-using-http) App Service, Functions and Container Apps use a different endpoint, given by the `IDENTITY_ENDPOINT` and `IDENTITY_HEADER` environment variables.[^](https://learn.microsoft.com/azure/app-service/overview-managed-identity#rest-endpoint-reference) `ManagedIdentityCredential` detects which one to call.
 
 ## Workload identity federation
 
-Code running **outside Azure**, such as GitHub Actions, cannot have a managed identity attached. Instead of storing a client secret, tell Entra ID to **trust tokens from that platform**:
+Code running **outside Azure**, such as GitHub Actions, cannot have a managed identity attached. Instead of storing a client secret, tell Entra ID to **trust tokens from that platform**[^](https://learn.microsoft.com/entra/workload-id/workload-identity-federation):
 
 - issuer: `https://token.actions.githubusercontent.com`
 - subject: `repo:contoso/rag-api:ref:refs/heads/main`

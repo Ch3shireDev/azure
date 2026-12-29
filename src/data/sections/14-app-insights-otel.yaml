@@ -43,19 +43,19 @@ questions:
           span.set_attribute("doc.count", 42)
       ```
 
-      Mapping of OpenTelemetry to Application Insights tables:
+      Mapping of OpenTelemetry to Application Insights tables[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify#add-custom-spans):
       - server span → `requests`,
       - client span → `dependencies`,
       - logs → `traces`, exceptions → `exceptions`,
       - metrics → `customMetrics` / `performanceCounters`.
 
-      Use the **connection string**, not the instrumentation key alone.
+      Use the **connection string**, not the instrumentation key alone.[^](https://learn.microsoft.com/azure/azure-monitor/app/connection-strings)
 
-      Older material uses `azure-monitor-opentelemetry` with `configure_azure_monitor()`. Existing apps can keep it, but Microsoft recommends the new distro for new apps. Never initialize both in one app.
+      Older material uses `azure-monitor-opentelemetry` with `configure_azure_monitor()`. Existing apps can keep it, but Microsoft recommends the new distro for new apps. Never initialize both in one app.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-enable#install-the-client-library)
   - id: ai-distributed-tracing
     difficulty: medium
     article: app-insights-otel#broken-traces-between-services
-    docs: https://learn.microsoft.com/azure/azure-monitor/app/distributed-trace-data
+    docs: https://www.w3.org/TR/trace-context/#traceparent-header
     question: |-
       A frontend (App Service) calls a backend (Container Apps) over HTTP. Both are instrumented and send telemetry to the same Application Insights resource. In the transaction search, however, the frontend request and the backend request show up as **two unrelated operations** with different `operation_Id` values.
 
@@ -79,16 +79,16 @@ questions:
         why: |-
           That affects whether logs are collected, but the backend's request telemetry would still have its own trace ID. The broken link is between the two requests.
     explanation: |-
-      **Distributed tracing** with W3C Trace Context:
+      **Distributed tracing** with W3C Trace Context[^](https://www.w3.org/TR/trace-context/#traceparent-header):
 
       ```text
       traceparent: 00-<trace-id 32 hex>-<parent-span-id 16 hex>-01
       ```
 
       - `trace-id` → `operation_Id` in Application Insights,
-      - `parent-span-id` → `operation_ParentId` of the downstream request.
+      - `parent-span-id` → `operation_ParentId` of the downstream request.[^](https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete#context)
 
-      For it to work, the outgoing call must be instrumented (e.g. `requests`/`httpx` instrumentation in the Distro) and the receiving side must extract the header (FastAPI instrumentation). For messaging (Service Bus, Event Grid), context travels in message properties (`Diagnostic-Id` / `traceparent`).
+      For it to work, the outgoing call must be instrumented (e.g. `requests`/`httpx` instrumentation in the Distro) and the receiving side must extract the header (FastAPI instrumentation). For messaging (Service Bus, Event Grid), context travels in message properties (`Diagnostic-Id` / `traceparent`). `tracestate` is an optional second header for vendor data, and `Request-Id` is the older proprietary format.[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-end-to-end-tracing)
   - id: ai-sampling
     difficulty: hard
     article: app-insights-otel#choosing-a-sampling-method
@@ -118,11 +118,11 @@ questions:
     explanation: |-
       Sampling options:
 
-      - **Fixed percentage**: `OTEL_TRACES_SAMPLER=microsoft.fixed_percentage` and `OTEL_TRACES_SAMPLER_ARG=0.1`. The decision is made per trace ID. (The older Azure Monitor distro also accepts `sampling_ratio=0.1` in code.)
-      - **Rate-limited** (`microsoft.rate_limited`): caps the number of traces per second. This is the default of the Microsoft distro, at five traces per second.
-      - **Ingestion sampling**: configured on the resource; data is dropped on arrival, after you have already paid for network egress.
+      - **Fixed percentage**: `OTEL_TRACES_SAMPLER=microsoft.fixed_percentage` and `OTEL_TRACES_SAMPLER_ARG=0.1`. The decision is made per trace ID. (The older Azure Monitor distro also accepts `sampling_ratio=0.1` in code.)[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-configuration#enable-sampling)
+      - **Rate-limited** (`microsoft.rate_limited`): caps the number of traces per second. This is the default of the Microsoft distro, at five traces per second.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-sampling)
+      - **Ingestion sampling**: configured on the resource; data is dropped on arrival, with no control over which traces stay whole. Microsoft does not recommend it.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-sampling#ingestion-sampling-not-recommended)
 
-      Correctly sampled telemetry carries `itemCount`, so use `sum(itemCount)` instead of `count()` in KQL to get real totals:
+      Correctly sampled telemetry carries `itemCount`[^](https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete#context), so use `sum(itemCount)` instead of `count()` in KQL to get real totals:
 
       ```kusto
       requests
@@ -139,7 +139,7 @@ questions:
       - id: a
         text: The `APPINSIGHTS_INSTRUMENTATIONKEY` setting only
         why: |-
-          Instrumentation-key-only ingestion is retired. The distro expects a full connection string.
+          An instrumentation key on its own is the legacy approach. The distro expects a full connection string.
       - id: b
         text: A local `applicationinsights.json` file
         why: |-
@@ -154,7 +154,7 @@ questions:
         why: |-
           Telemetry goes to an Application Insights resource identified by its connection string, not to a subscription.
     explanation: |-
-      A connection string contains the instrumentation key plus regional ingestion and live endpoints: `InstrumentationKey=...;IngestionEndpoint=https://<region>.in.applicationinsights.azure.com/;LiveEndpoint=...`. Pass it as `use_microsoft_opentelemetry(enable_azure_monitor=True, azure_monitor_connection_string=...)` or set `APPLICATIONINSIGHTS_CONNECTION_STRING`.
+      A connection string contains the instrumentation key plus regional ingestion and live endpoints: `InstrumentationKey=...;IngestionEndpoint=https://<region>.in.applicationinsights.azure.com/;LiveEndpoint=...`. Pass it as `use_microsoft_opentelemetry(enable_azure_monitor=True, azure_monitor_connection_string=...)` or set `APPLICATIONINSIGHTS_CONNECTION_STRING`.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-configuration#connection-string)
   - id: ai-custom-span
     difficulty: easy
     article: app-insights-otel#custom-spans
@@ -189,13 +189,13 @@ questions:
           vectors = embed(chunks)
       ```
 
-      Internal spans appear as dependencies of type InProc under the request.
+      Internal spans appear as dependencies of type InProc under the request.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify#add-custom-spans)
   - id: ai-log-table
     difficulty: easy
     article: app-insights-otel#opentelemetry-to-table-mapping
     docs: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify
     question: |-
-      With the Azure Monitor OpenTelemetry Distro, a Python app writes `logger.warning("Low recall")` using the standard `logging` module. In which Application Insights table does it appear?
+      With the OpenTelemetry distro, a Python app writes `logger.warning("Low recall")` using the standard `logging` module. In which Application Insights table does it appear?
     answers:
       - id: a
         text: "`requests`"
@@ -215,7 +215,7 @@ questions:
         why: |-
           Log records become trace telemetry in the `traces` table (`AppTraces` in the workspace), with severity and correlation IDs.
     explanation: |-
-      Mapping in Application Insights:
+      Mapping in Application Insights[^](https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete#types-of-telemetry)[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify#add-custom-spans):
 
       | OpenTelemetry | Table |
       |---|---|
@@ -249,7 +249,7 @@ questions:
         why: |-
           A connection string has one instrumentation key. This does not name the service.
     explanation: |-
-      Resource attributes: **`service.name`** → cloud role name (`cloud_RoleName`), **`service.instance.id`** → role instance. Set them with `OTEL_SERVICE_NAME` / `OTEL_RESOURCE_ATTRIBUTES` or a `Resource` passed to the distro.
+      Resource attributes[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-configuration#set-the-cloud-role-name-and-the-cloud-role-instance): **`service.name`** → cloud role name (`cloud_RoleName`), **`service.instance.id`** → role instance. Set them with `OTEL_SERVICE_NAME` / `OTEL_RESOURCE_ATTRIBUTES` or a `Resource` passed to the distro.
   - id: ai-workspace-based
     difficulty: easy
     article: app-insights-otel#workspace-based-resources
@@ -275,33 +275,51 @@ questions:
         why: |-
           Live Metrics is a real-time view and keeps nothing. Normal telemetry is stored durably.
     explanation: |-
-      Classic Application Insights resources are retired; resources are now **workspace-based**. In the Application Insights view you query `requests`, `dependencies`, `traces`; in the workspace the same data lives in `AppRequests`, `AppDependencies`, `AppTraces` with slightly different column names. Retention and access are managed by the workspace.
-  - id: ai-traceparent
+      Classic Application Insights resources are retired; resources are now **workspace-based**.[^](https://learn.microsoft.com/azure/azure-monitor/app/create-workspace-resource) In the Application Insights view you query `requests`, `dependencies`, `traces`; in the workspace the same data lives in `AppRequests`, `AppDependencies`, `AppTraces` with slightly different column names.[^](https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete#types-of-telemetry) Retention and access are managed by the workspace.
+  - id: ai-span-kind-rpc
     difficulty: medium
-    article: app-insights-otel#the-traceparent-header
-    docs: https://www.w3.org/TR/trace-context/
+    article: app-insights-otel#choosing-the-span-kind
+    docs: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify#add-custom-spans
     question: |-
-      Service A calls service B over HTTP. Which header carries the **W3C trace context** so B's spans join A's trace?
+      A Python pricing service accepts blocking calls over a homegrown TCP protocol. While the caller waits, it reads the price from a remote store through a hand-written client. No instrumentation library knows either of them, so you create the spans yourself:
+
+      ```python
+      with tracer.start_as_current_span("handle-quote", kind=OUTER):
+          with tracer.start_as_current_span("read-price", kind=INNER):
+              return store.get(product_id)
+      ```
+
+      Application Insights must show the incoming call as a **request**, and the read as a **dependency on a remote component** under that request. Which kinds do you use?
     answers:
       - id: a
-        text: "`Request-Id`"
+        text: "`OUTER = SpanKind.CONSUMER`, `INNER = SpanKind.PRODUCER`"
         why: |-
-          `Request-Id` belongs to the legacy Application Insights correlation protocol, replaced by W3C trace context.
+          The tables would be right (`requests` and `dependencies`), but these kinds describe **messaging**: the sender does not wait for the result. Here both calls are synchronous, and there is no queue.
       - id: b
-        text: "`X-Correlation-ID`"
+        text: "`OUTER = SpanKind.SERVER`, `INNER = SpanKind.INTERNAL`"
         why: |-
-          A common custom header, but not part of the W3C standard and not understood by OpenTelemetry propagators by default.
+          The outer kind is right. `INTERNAL` also lands in `dependencies`, but as type `InProc`: work inside the process. This read leaves the process.
       - id: c
-        text: "`traceparent`"
+        text: "`OUTER = SpanKind.SERVER`, `INNER = SpanKind.CLIENT`"
         correct: true
         why: |-
-          `traceparent` carries version, trace ID, parent span ID and flags (`00-<trace-id>-<span-id>-01`). Instrumented clients add it, and servers continue the trace.
+          The service **handles** a synchronous call (`SERVER`, so `requests`) and **makes** one to a remote store (`CLIENT`, so `dependencies`).
       - id: d
-        text: "`x-ms-request-charge`"
+        text: "`OUTER = SpanKind.CLIENT`, `INNER = SpanKind.SERVER`"
         why: |-
-          This is a Cosmos DB response header with the RU cost, unrelated to tracing.
+          The directions are swapped. The incoming call would become a dependency, and the outgoing read would become a request.
     explanation: |-
-      W3C Trace Context headers: **`traceparent`** (`00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01`) and optional **`tracestate`** for vendor data. In Application Insights the trace ID becomes `operation_Id` and the parent span becomes `operation_ParentId`.
+      Ask two questions about each span: does this side **receive** the call or **make** it, and does the caller **wait** for the answer?[^](https://opentelemetry.io/docs/specs/otel/trace/api/#spankind)
+
+      | Kind | Direction | Caller waits | Table |
+      |---|---|---|---|
+      | `SERVER` | incoming | yes | `requests` |
+      | `CLIENT` | outgoing | yes | `dependencies` |
+      | `CONSUMER` | incoming | no | `requests` |
+      | `PRODUCER` | outgoing | no | `dependencies` |
+      | `INTERNAL` (default) | none | | `dependencies`, type `InProc` |
+
+      The mapping to tables is fixed[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify#add-custom-spans). The parent-child link does **not** come from the kind. It comes from nesting: `start_as_current_span` makes the outer span current, so the inner one becomes its child.
   - id: ai-custom-metric
     difficulty: medium
     article: app-insights-otel#custom-metrics
@@ -334,7 +352,7 @@ questions:
       latency.record(elapsed_ms, {"index": "docs"})
       ```
 
-      Instruments: **Counter**, **UpDownCounter**, **Histogram**, **observable** (async) gauges and counters. Custom metrics appear in `customMetrics`.
+      Instruments: **Counter**, **UpDownCounter**, **Histogram**, **observable** (async) gauges and counters. Custom metrics appear in `customMetrics`.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify#add-custom-metrics)
   - id: ai-span-kind-mapping
     difficulty: medium
     article: app-insights-otel#opentelemetry-to-table-mapping
@@ -360,7 +378,7 @@ questions:
         why: |-
           Custom events are explicitly tracked business events. Span kinds do not map there.
     explanation: |-
-      Span kind mapping: **SERVER, CONSUMER → `requests`**; **CLIENT, PRODUCER, INTERNAL → `dependencies`**. The producer span when sending and the consumer span when receiving share the trace, which is how a message flow appears end-to-end.
+      Span kind mapping: **SERVER, CONSUMER → `requests`**; **CLIENT, PRODUCER, INTERNAL → `dependencies`**.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify#add-custom-spans) The producer span when sending and the consumer span when receiving share the trace, which is how a message flow appears end-to-end.
   - id: ai-exceptions
     difficulty: medium
     article: app-insights-otel#recording-handled-exceptions
@@ -386,7 +404,7 @@ questions:
         why: |-
           Where telemetry goes is not the problem. The exception was simply never recorded.
     explanation: |-
-      Ways exceptions reach the `exceptions` table: unhandled exceptions in instrumented frameworks, `logger.exception(...)` via the logging integration, and `span.record_exception(e)` (often with `span.set_status(Status(StatusCode.ERROR))`).
+      Ways exceptions reach the `exceptions` table: unhandled exceptions in instrumented frameworks, `logger.exception(...)` via the logging integration, and `span.record_exception(e)` (often with `span.set_status(Status(StatusCode.ERROR))`).[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify#add-custom-exceptions)
   - id: ai-live-metrics
     difficulty: medium
     article: app-insights-otel#live-metrics
@@ -412,7 +430,7 @@ questions:
         why: |-
           Live Metrics streams selected metrics and samples directly from the app with about one-second latency. It is enabled by default in the distro, or with `enable_live_metrics=True` in older versions.
     explanation: |-
-      **Live Metrics** is for real-time monitoring during deployments and incidents. Data is not stored. For historical analysis use the tables (`requests`, `dependencies`...) with KQL, alerts and workbooks.
+      **Live Metrics** is for real-time monitoring during deployments and incidents. Data is not stored.[^](https://learn.microsoft.com/azure/azure-monitor/app/live-stream#how-do-live-metrics-differ-from-metrics-explorer-and-log-analytics) For historical analysis use the tables (`requests`, `dependencies`...) with KQL, alerts and workbooks.
   - id: ai-entra-ingestion
     difficulty: medium
     article: app-insights-otel#securing-ingestion-with-entra-id
@@ -438,11 +456,11 @@ questions:
         why: |-
           Sampling reduces volume, not who can send data.
     explanation: |-
-      Entra ID-based ingestion: pass `azure_monitor_exporter_credential=ManagedIdentityCredential()` to `use_microsoft_opentelemetry()` (in the older distro: `credential=` in `configure_azure_monitor()`), role **Monitoring Metrics Publisher** on the Application Insights resource, and `DisableLocalAuth = true` to reject unauthenticated telemetry.
+      Entra ID-based ingestion: pass `azure_monitor_exporter_credential=ManagedIdentityCredential()` to `use_microsoft_opentelemetry()` (in the older distro: `credential=` in `configure_azure_monitor()`), role **Monitoring Metrics Publisher** on the Application Insights resource[^](https://learn.microsoft.com/azure/azure-monitor/app/azure-ad-authentication), and `DisableLocalAuth = true` to reject unauthenticated telemetry.
   - id: ai-sdk-instrumentation
     difficulty: medium
     article: app-insights-otel#what-is-collected-automatically
-    docs: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-enable
+    docs: https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-collect-detect
     question: |-
       A FastAPI app calls Azure OpenAI with `requests` and queries PostgreSQL with `psycopg2`. After calling `use_microsoft_opentelemetry(enable_azure_monitor=True)`, which dependencies appear **without extra code**?
     answers:
@@ -464,7 +482,7 @@ questions:
         why: |-
           Azure SDK calls are instrumented, but so are the other supported libraries.
     explanation: |-
-      The Python distro bundles instrumentations for Django, FastAPI, Flask, `requests`, `httpx`, `urllib`/`urllib3`, `psycopg2` and Azure SDK clients. For other libraries, add the OpenTelemetry contrib instrumentation package or create spans manually.
+      The Python distro bundles instrumentations for Django, FastAPI, Flask, `requests`, `httpx`, `urllib`/`urllib3`, `psycopg2` and Azure SDK clients.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-collect-detect) For other libraries, add the OpenTelemetry contrib instrumentation package or create spans manually.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify#add-a-community-instrumentation-library)
   - id: ai-sampling-consistency
     difficulty: hard
     article: app-insights-otel#consistent-decisions-across-services
@@ -490,7 +508,7 @@ questions:
         why: |-
           Trace-ID-ratio sampling hashes the trace ID, and the decision propagates in `traceparent` flags. Every service keeps or drops the same traces.
     explanation: |-
-      OpenTelemetry samplers such as `TraceIdRatioBased` (or Azure Monitor's ratio sampler) make the decision from the **trace ID**, and `ParentBased` samplers honor the parent's decision from the `sampled` flag in `traceparent`. Application Insights also stores the sample rate (`itemCount`) so counts can be extrapolated; use `sum(itemCount)` instead of `count()` in KQL.
+      OpenTelemetry samplers such as `TraceIdRatioBased` (or Azure Monitor's ratio sampler) make the decision from the **trace ID**, and `ParentBased` samplers honor the parent's decision from the `sampled` flag in `traceparent`.[^](https://www.w3.org/TR/trace-context/#sampled-flag) Application Insights also stores the sample rate (`itemCount`) so counts can be extrapolated; use `sum(itemCount)` instead of `count()` in KQL.
   - id: ai-itemcount
     difficulty: hard
     article: app-insights-otel#counting-sampled-data
@@ -516,11 +534,11 @@ questions:
         why: |-
           It can: Application Insights records the sample rate per item precisely for this purpose.
     explanation: |-
-      With sampling, use `summarize sum(itemCount)` for counts and rates. The built-in Application Insights charts already do this. Averages and percentiles of durations remain valid estimates without adjustment.
+      With sampling, use `summarize sum(itemCount)` for counts and rates.[^](https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete#context) The built-in Application Insights charts already do this. Averages and percentiles of durations remain valid estimates without adjustment.
   - id: ai-sb-propagation
     difficulty: hard
     article: app-insights-otel#tracing-through-service-bus
-    docs: https://learn.microsoft.com/azure/azure-monitor/app/distributed-trace-data
+    docs: https://learn.microsoft.com/azure/service-bus-messaging/service-bus-end-to-end-tracing
     question: |-
       An API sends a message to Service Bus, and a worker processes it. Both use OpenTelemetry. The worker's spans appear as a **separate, unrelated trace**. What is the most likely cause?
     answers:
@@ -542,7 +560,7 @@ questions:
         why: |-
           Both may send to the same resource; the connection string does not carry trace context.
     explanation: |-
-      Context propagation needs a carrier: HTTP headers for calls, **message application properties** for messaging. The Azure Service Bus SDK, with tracing enabled (OpenTelemetry plugin for Azure Core), adds `Diagnostic-Id`/`traceparent` on send and links the processing span on receive. Custom producers/consumers must use `propagate.inject` / `propagate.extract`.
+      Context propagation needs a carrier: HTTP headers for calls, **message application properties** for messaging. The Azure Service Bus SDK, with tracing enabled (OpenTelemetry plugin for Azure Core), adds `Diagnostic-Id`/`traceparent` on send and links the processing span on receive.[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-end-to-end-tracing) Custom producers/consumers must use `propagate.inject` / `propagate.extract`.
   - id: ai-span-processor
     difficulty: hard
     article: app-insights-otel#dropping-noise-before-export
@@ -568,7 +586,7 @@ questions:
         why: |-
           FastAPI/Flask instrumentations support excluded URLs (for example `OTEL_PYTHON_FASTAPI_EXCLUDED_URLS`), and custom processors can filter spans before export.
     explanation: |-
-      Ways to reduce telemetry volume: excluded URLs in instrumentations, custom **span processors** (drop or modify spans before export), sampling (statistically), and lowering log levels. Filtering at the source saves both ingestion cost and noise.
+      Ways to reduce telemetry volume: excluded URLs in instrumentations, custom **span processors** (drop or modify spans before export), sampling (statistically), and lowering log levels.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-filter) Filtering at the source saves both ingestion cost and noise.
   - id: ai-parent-child-kql
     difficulty: hard
     article: app-insights-otel#correlation-fields
@@ -594,11 +612,11 @@ questions:
         why: |-
           Timestamps of a request and its dependencies differ, and equal timestamps would not imply any relationship.
     explanation: |-
-      Correlation fields in Application Insights: `operation_Id` = **trace ID** (whole transaction), `id` = **span ID** of the item, `operation_ParentId` = span ID of the **parent**. Example:
+      Correlation fields in Application Insights: `operation_Id` = **trace ID** (whole transaction), `id` = **span ID** of the item, `operation_ParentId` = span ID of the **parent**.[^](https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete#context) Example:
 
       ```kusto
       requests
-      | where duration > 2s
+      | where duration > 2000   // milliseconds
       | join kind=inner (dependencies) on $left.id == $right.operation_ParentId
       | project name, duration, dependency = name1, depDuration = duration1
       ```

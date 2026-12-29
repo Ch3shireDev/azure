@@ -30,7 +30,7 @@
 | Success flag | `success` | `Success` |
 | Trace ID | `operation_Id` | `OperationId` |
 
-It is the same data under two schemas. Check which one the question uses. `duration` in `requests` is a number of **milliseconds**, and KQL is **case-sensitive**: `Requests` is an unknown table.
+It is the same data under two schemas.[^](https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete#types-of-telemetry) Check which one the question uses. `duration` in `requests` is a number of **milliseconds**, and KQL is **case-sensitive**: `Requests` is an unknown table.
 
 ## Filtering
 
@@ -43,7 +43,7 @@ requests
 
 `ago(1h)` is "now minus one hour". Timespans are written `30s`, `5m`, `1h`, `7d`. Mind the direction: `timestamp < ago(1h)` returns everything **older** than an hour. Equality is `==`; a single `=` assigns.
 
-Filter by time **first**. It cuts the amount of scanned data more than anything else.
+Filter by time **first**. It cuts the amount of scanned data more than anything else.[^](https://learn.microsoft.com/kusto/query/best-practices#reduce-the-amount-of-data-being-processed)
 
 ### String operators
 
@@ -57,6 +57,8 @@ Filter by time **first**. It cuts the amount of scanned data more than anything 
 | `in` | any value in a list | fast |
 | `matches regex` | a regular expression | slowest |
 
+Source: string operators and the term index[^](https://learn.microsoft.com/kusto/query/datatypes-string-operators#understanding-string-terms).
+
 Looking for the word `timeout`? Use **`has`**. `has "time"` does not find `timeout`, because `time` is not a whole term there, while `contains "time"` does. `has` and `contains` ignore case; the `_cs` variants do not.
 
 ## Shaping results
@@ -69,17 +71,17 @@ requests
 | project timestamp, name, durationSec       // keeps only these
 ```
 
-- **`extend`** adds computed columns and **keeps everything**.
-- **`project`** keeps **only** the listed columns.
+- **`extend`** adds computed columns and **keeps everything**.[^](https://learn.microsoft.com/kusto/query/extend-operator)
+- **`project`** keeps **only** the listed columns.[^](https://learn.microsoft.com/kusto/query/project-operator)
 - `project-away` removes columns, `project-rename` renames them.
 
 ### top, take and sort
 
 - **`top 10 by duration desc`**: the ten slowest, sorted.
-- `take 10` (or `limit 10`): **any** ten rows, in no particular order. Good for a look at the data, wrong for "slowest".
+- `take 10` (or `limit 10`): **any** ten rows, in no particular order.[^](https://learn.microsoft.com/kusto/query/take-operator) Good for a look at the data, wrong for "slowest".
 - `sort by duration desc`: sorts everything and returns all rows.
 
-`desc` is the default direction in both `top` and `sort`.
+`desc` is the default direction in both `top` and `sort`.[^](https://learn.microsoft.com/kusto/query/top-operator)
 
 ### Extracting values with parse
 
@@ -91,7 +93,7 @@ traces
 | summarize avg(ms), sum(chunks)
 ```
 
-**`parse`** creates **typed columns** from the placeholders. Use `extract()` with a regular expression when the format varies, and `parse_json()` for JSON. Better still, log structured attributes and read them from `customDimensions`.
+**`parse`** creates **typed columns** from the placeholders.[^](https://learn.microsoft.com/kusto/query/parse-operator) Use `extract()` with a regular expression when the format varies, and `parse_json()` for JSON. Better still, log structured attributes and read them from `customDimensions`.
 
 ### Reusing values with let
 
@@ -102,7 +104,7 @@ slow
 | summarize count() by name
 ```
 
-`let` names a value, a table expression or a function. Each statement ends with a **semicolon**.
+`let` names a value, a table expression or a function.[^](https://learn.microsoft.com/kusto/query/let-statement) Each statement ends with a **semicolon**.
 
 ## Aggregation
 
@@ -113,7 +115,7 @@ requests
 | summarize count() by resultCode
 ```
 
-Columns that are neither aggregated nor listed after `by` disappear. Useful functions: `count()`, `countif()`, `dcount()`, `avg()`, `sum()`, `min()`, `max()`, `percentile()`, `make_list()`, `arg_max()`. With sampled data use `sum(itemCount)` instead of `count()`.
+Columns that are neither aggregated nor listed after `by` disappear.[^](https://learn.microsoft.com/kusto/query/summarize-operator#returns) Useful functions: `count()`, `countif()`, `dcount()`, `avg()`, `sum()`, `min()`, `max()`, `percentile()`, `make_list()`, `arg_max()`. With sampled data use `sum(itemCount)` instead of `count()`.
 
 ### Time buckets with bin
 
@@ -123,7 +125,7 @@ requests
 | summarize count() by bin(timestamp, 5m)
 ```
 
-`bin()` rounds each time down to the start of its bucket. Grouping by raw `timestamp` gives practically one group per row.
+`bin()` rounds each time down to the start of its bucket.[^](https://learn.microsoft.com/kusto/query/bin-function) Grouping by raw `timestamp` gives practically one group per row.
 
 ### Failure rate with countif
 
@@ -132,7 +134,7 @@ requests
 | summarize rate = 100.0 * countif(success == false) / count() by name
 ```
 
-Two details matter: `countif()` counts only matching rows while `count()` keeps the total, and **`100.0`** forces floating-point math, since dividing integers cuts off the fraction. If you filter failures with `where` first, the total is gone and the rate is always 100%.
+Two details matter: `countif()` counts only matching rows while `count()` keeps the total[^](https://learn.microsoft.com/kusto/query/countif-aggregation-function), and **`100.0`** forces floating-point math, since dividing integers cuts off the fraction. If you filter failures with `where` first, the total is gone and the rate is always 100%.
 
 ### Percentiles
 
@@ -142,11 +144,11 @@ requests
 | summarize percentiles(duration, 50, 95, 99) by name
 ```
 
-Averages hide slow outliers; p95 and p99 show them. `percentile(duration, 95)` returns one value, `percentiles()` several.
+Averages hide slow outliers; p95 and p99 show them. `percentile(duration, 95)` returns one value, `percentiles()` several.[^](https://learn.microsoft.com/kusto/query/percentiles-aggregation-function)
 
 ### Distinct counts
 
-`dcount(user_Id)` returns the number of **distinct** values. It is an estimate (HyperLogLog), fast and accurate enough for dashboards. `count()` counts rows, not users. For an exact number, use `summarize by user_Id | count`.
+`dcount(user_Id)` returns the number of **distinct** values. It is an estimate (HyperLogLog), fast and accurate enough for dashboards.[^](https://learn.microsoft.com/kusto/query/dcount-aggregation-function#estimation-accuracy) `count()` counts rows, not users. For an exact number, use `summarize by user_Id | count`.
 
 ### Latest row per group
 
@@ -155,7 +157,7 @@ ContainerLogV2
 | summarize arg_max(TimeGenerated, *) by PodName
 ```
 
-**`arg_max(TimeGenerated, *)`** returns the **whole row** with the latest time in each group. `max(TimeGenerated)` returns only the time. `arg_min` finds the first row.
+**`arg_max(TimeGenerated, *)`** returns the **whole row** with the latest time in each group.[^](https://learn.microsoft.com/kusto/query/arg-max-aggregation-function) `max(TimeGenerated)` returns only the time. `arg_min` finds the first row.
 
 ## Charts and time series
 
@@ -168,11 +170,11 @@ requests
 | render timechart
 ```
 
-`render` comes **last** and only draws; the buckets come from `bin()`. The extra `by` column gives one line per service. Other types: `barchart`, `columnchart`, `piechart`, `areachart`.
+`render` comes **last** and only draws;[^](https://learn.microsoft.com/kusto/query/render-operator) the buckets come from `bin()`. The extra `by` column gives one line per service. Other types: `barchart`, `columnchart`, `piechart`, `areachart`.
 
 ### Filling gaps with make-series
 
-`summarize ... by bin()` returns no row for an empty interval, so the chart draws a line straight across it. **`make-series`** fills the gaps:
+`summarize ... by bin()` returns no row for an empty interval, so the chart draws a line straight across it. **`make-series`** fills the gaps[^](https://learn.microsoft.com/kusto/query/make-series-operator):
 
 ```kusto
 exceptions
@@ -205,9 +207,11 @@ requests
 | `leftanti` | left rows **without** a match |
 | `leftsemi` | left rows with a match, left columns only |
 
+Source: join flavors[^](https://learn.microsoft.com/kusto/query/join-operator#returns).
+
 The **default is not a plain inner join**. If several left rows share a key, only one of them survives. When rows are missing, write `kind=inner`.
 
-For performance, filter both sides before joining and put the **smaller table on the left**.
+For performance, filter both sides before joining and put the **smaller table on the left**.[^](https://learn.microsoft.com/kusto/query/join-operator)
 
 ### union
 
@@ -219,11 +223,11 @@ union withsource=Source requests, dependencies
 | project timestamp, Source, name, resultCode
 ```
 
-**`withsource=Source`** adds a column with the table name. Wildcards work too: `union App*`.
+**`withsource=Source`** adds a column with the table name. Wildcards work too: `union App*`.[^](https://learn.microsoft.com/kusto/query/union-operator#parameters)
 
 ### Expanding arrays with mv-expand
 
-`mv-expand` turns one row holding an array into **one row per element**:
+`mv-expand` turns one row holding an array into **one row per element**[^](https://learn.microsoft.com/kusto/query/mv-expand-operator):
 
 ```kusto
 traces
@@ -251,9 +255,11 @@ ContainerLogV2
 | `LogMessage` | the text, or dynamic JSON |
 | `LogLevel` | detected severity |
 
-The old `ContainerLog` table has no pod names, needs joins with inventory tables, and support for it ended on 30 September 2026. Related tables: `KubePodInventory` (state and restarts), `KubeEvents`, `InsightsMetrics`.
+Source: the table schema[^](https://learn.microsoft.com/azure/azure-monitor/containers/container-insights-logs-schema#table-comparison).
 
-`ContainerLogV2` also supports the cheaper **Basic logs** plan: lower ingestion cost, but you pay per query and it lacks insights experiences.
+The old `ContainerLog` table has no pod names, needs joins with inventory tables, and support for it ended on 30 September 2026.[^](https://learn.microsoft.com/azure/azure-monitor/containers/container-insights-logs-schema) Related tables: `KubePodInventory` (state and restarts), `KubeEvents`, `InsightsMetrics`.
+
+`ContainerLogV2` also supports the cheaper **Basic logs** plan: lower ingestion cost, but you pay for the data each query scans.[^](https://learn.microsoft.com/azure/azure-monitor/logs/basic-logs-query)
 
 ## Log search alerts
 
@@ -264,6 +270,8 @@ requests
 | where name == "POST /chat"
 | summarize failureRate = 100.0 * countif(success == false) / count() by bin(timestamp, 5m)
 ```
+
+The rule settings are described in the docs[^](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-create-log-alert-rule).
 
 - return the **measure** itself (the rate) and let the rule compare it with 5,
 - match `bin()` to the rule's **aggregation granularity**,

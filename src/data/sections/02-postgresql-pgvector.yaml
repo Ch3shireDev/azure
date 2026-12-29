@@ -43,7 +43,7 @@ questions:
         why: |-
           A B-tree orders scalar values and does not support nearest-neighbor search. For vectors, pgvector only offers `hnsw` and `ivfflat` indexes.
     explanation: |-
-      pgvector operators:
+      pgvector operators[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-use-pgvector#vector-operators):
 
       | Operator | Metric | Index operator class |
       |---|---|---|
@@ -51,7 +51,7 @@ questions:
       | `<=>` | cosine distance | `vector_cosine_ops` |
       | `<#>` | **negative** inner product | `vector_ip_ops` |
 
-      The index is used only when the operator in `ORDER BY` matches the index operator class and the query has a `LIMIT`. Exam trap: `<#>` returns the inner product **negated**, so that ascending sort yields the most similar rows first.
+      The index is used only when the operator in `ORDER BY` matches the index operator class and the query has a `LIMIT`.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#querying) Exam trap: `<#>` returns the inner product **negated**, so that ascending sort yields the most similar rows first.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#getting-started)
   - id: pg-hnsw-vs-ivfflat
     difficulty: medium
     article: pgvector#hnsw-vs-ivfflat-cheat-sheet
@@ -80,18 +80,18 @@ questions:
           HNSW is a graph built incrementally: you can create it on an empty table and new rows are inserted into the graph as they arrive. It offers a better speed/recall trade-off than IVFFlat at the cost of build time and memory.
     explanation: |-
       **HNSW** (Hierarchical Navigable Small World):
-      - can be created on an empty table, inserts are incremental,
+      - can be created on an empty table, inserts are incremental,[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#hierarchical-navigable-small-worlds-hnsw)
       - better speed-to-recall ratio,
       - slower build and more memory,
       - parameters: `m` (connections), `ef_construction` (build), `hnsw.ef_search` (query).
 
       **IVFFlat**:
       - splits vectors into `lists` clusters derived from **existing data**,
-      - faster, lighter build,
-      - needs data before creation and a rebuild when the data distribution shifts,
+      - faster, lighter build,[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#indexing)
+      - needs data before creation and a rebuild when the data distribution shifts,[^](https://github.com/pgvector/pgvector/tree/v0.8.7#ivfflat)
       - query parameter: `ivfflat.probes`.
 
-      Rule of thumb: `lists ≈ rows / 1000` (up to 1M rows), `probes ≈ sqrt(lists)`.
+      Starting points from Microsoft: up to 1M rows use `lists = rows / 1000` and `probes = lists / 10`; above that `lists = sqrt(rows)` and `probes = sqrt(lists)`.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#index-options)
   - id: pg-enable-extension
     difficulty: medium
     article: pgvector#enabling-pgvector-on-azure
@@ -113,7 +113,7 @@ questions:
       - id: b
         text: Rename the extension and run `CREATE EXTENSION pgvector`
         why: |-
-          The project is called pgvector, but the PostgreSQL extension itself is named `vector`. A command using `pgvector` simply will not find such an extension.
+          The project is called pgvector, but the PostgreSQL extension itself is named `vector`.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-use-pgvector#enable-extension) A command using `pgvector` simply will not find such an extension.
       - id: c
         text: Install the pgvector package on the server over SSH with `apt`
         why: |-
@@ -123,7 +123,7 @@ questions:
         why: |-
           pgvector availability does not depend on the compute tier. Burstable, General Purpose and Memory Optimized all support the same extension; it just has to be allowlisted.
     explanation: |-
-      Enabling an extension on Flexible Server is a two-step process:
+      Enabling an extension on Flexible Server is a two-step process[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-use-pgvector#enable-extension):
 
       ```bash
       az postgres flexible-server parameter set \
@@ -135,7 +135,7 @@ questions:
       CREATE EXTENSION IF NOT EXISTS vector;
       ```
 
-      Some extensions (e.g. `pg_cron`, `pg_stat_statements`) also need an entry in `shared_preload_libraries` and a server restart. pgvector does not. Also worth remembering: the built-in **PgBouncer** on Flexible Server listens on port **6432**, while PostgreSQL itself uses **5432**.
+      Some extensions (e.g. `pg_cron`, `pg_stat_statements`) also need an entry in `shared_preload_libraries` and a server restart. pgvector does not. Also worth remembering: the built-in **PgBouncer** on Flexible Server listens on port **6432**, while PostgreSQL itself uses **5432**.[^](https://learn.microsoft.com/azure/postgresql/connectivity/concepts-pgbouncer#switching-your-application-to-use-pgbouncer)
   - id: pg-extension-name
     difficulty: easy
     article: pgvector#enabling-pgvector-on-azure
@@ -164,7 +164,7 @@ questions:
       Enabling pgvector on Flexible Server is two steps:
 
       1. Add `VECTOR` to the **`azure.extensions`** server parameter (allow-list).
-      2. Run **`CREATE EXTENSION vector;`** in each database that needs it.
+      2. Run **`CREATE EXTENSION vector;`** in each database that needs it.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-use-pgvector#enable-extension)
 
       No server restart is needed for pgvector. Extensions that need `shared_preload_libraries` (such as `pg_cron`) are a different story.
   - id: pg-column-type
@@ -192,9 +192,9 @@ questions:
         why: |-
           The `vector` type with an explicit dimension count. The fixed size is required for HNSW or IVFFlat indexes and rejects embeddings of the wrong length.
     explanation: |-
-      pgvector types: `vector(n)` (float32), `halfvec(n)` (float16, half the storage), `bit(n)` and `sparsevec(n)`. An index needs the dimension count in the column type.
+      pgvector types: `vector(n)` (float32), `halfvec(n)` (float16, half the storage), `bit(n)` and `sparsevec(n)`. An index needs the dimension count in the column type.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#limits)
 
-      Index limits: **2,000 dimensions for `vector`**, **4,000 for `halfvec`**. A 3,072-dimension model (text-embedding-3-large) needs `halfvec` or a reduced `dimensions` parameter on the embedding call.
+      Index limits: **2,000 dimensions for `vector`**, **4,000 for `halfvec`**.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#hnsw) A 3,072-dimension model (text-embedding-3-large) needs `halfvec` or a reduced `dimensions` parameter on the embedding call.[^](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure#embeddings)
   - id: pg-l2-operator
     difficulty: easy
     article: pgvector#distances-and-operators
@@ -227,7 +227,7 @@ questions:
       | `<#>` | negative inner product | `vector_ip_ops` |
       | `<+>` | L1 | `vector_l1_ops` |
 
-      All of them are **distances**: sort ascending and use `LIMIT`.
+      All of them are **distances**: sort ascending and use `LIMIT`.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-use-pgvector#vector-operators)[^](https://github.com/pgvector/pgvector/tree/v0.8.7#querying)
   - id: pg-pgbouncer-port
     difficulty: easy
     article: pgvector#pgbouncer-on-flexible-server
@@ -256,9 +256,9 @@ questions:
       Built-in PgBouncer on Flexible Server:
 
       - enable with the server parameter **`pgbouncer.enabled`**;
-      - connect to the same host on **port 6432**;
-      - available on **General Purpose and Memory Optimized** tiers, not Burstable;
-      - runs in **transaction** pooling mode by default, so session-level `SET` values do not persist between transactions; use `SET LOCAL`.
+      - connect to the same host on **port 6432**;[^](https://learn.microsoft.com/azure/postgresql/connectivity/concepts-pgbouncer#enable-and-configure-pgbouncer)
+      - available on **General Purpose and Memory Optimized** tiers, not Burstable;[^](https://learn.microsoft.com/azure/postgresql/connectivity/concepts-pgbouncer#limitations)
+      - runs in **transaction** pooling mode by default[^](https://learn.microsoft.com/azure/postgresql/connectivity/concepts-pgbouncer#enable-and-configure-pgbouncer), so session-level `SET` values do not persist between transactions; use `SET LOCAL`.
   - id: pg-pool-modes
     difficulty: easy
     article: pgvector#pooling-modes
@@ -274,7 +274,7 @@ questions:
         text: Transaction pooling
         correct: true
         why: |-
-          The server connection returns to the pool after each transaction, so many clients share a few connections. It is also the default mode on Flexible Server.
+          The server connection returns to the pool after each transaction, so many clients share a few connections. It is also the default mode on Flexible Server.[^](https://learn.microsoft.com/azure/postgresql/connectivity/concepts-pgbouncer#enable-and-configure-pgbouncer)
       - id: c
         text: Statement pooling
         why: |-
@@ -288,7 +288,7 @@ questions:
       |---|---|---|
       | `session` | when the client disconnects | full compatibility, least sharing |
       | **`transaction`** (default) | after each transaction | session state is lost, use `SET LOCAL` |
-      | `statement` | after each statement | no multi-statement transactions |
+      | `statement` | after each statement | no multi-statement transactions[^](https://www.pgbouncer.org/features.html) |
   - id: pg-opclass-mismatch
     difficulty: medium
     article: pgvector#operator-classes-the-query-operator-must-match-the-index
@@ -326,19 +326,19 @@ questions:
         why: |-
           A low `ef_search` limits how many candidates come back, but it does not cause a sequential scan. The index would still be used.
     explanation: |-
-      The `ORDER BY` operator must match the index operator class:
+      The `ORDER BY` operator must match the index operator class[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#selecting-the-index-access-function):
 
       - `vector_l2_ops` → `<->`
       - `vector_cosine_ops` → `<=>`
       - `vector_ip_ops` → `<#>`
 
-      If you need several metrics, you need several indexes. Also: `ORDER BY ... DESC`, ordering by an expression such as `1 - (a <=> b)`, or a missing `LIMIT` all prevent index use.
+      If you need several metrics, you need several indexes. Also: `ORDER BY ... DESC`, ordering by an expression such as `1 - (a <=> b)`, or a missing `LIMIT` all prevent index use.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#querying)
   - id: pg-ef-search-limit
     difficulty: medium
     article: pgvector#hnsw
     docs: https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector
     question: |-
-      A query `ORDER BY embedding <=> :q LIMIT 100` on an HNSW-indexed table returns only about **40 rows**, even though the table holds millions. Settings are at their defaults. What should you change?
+      A query `ORDER BY embedding <=> :q LIMIT 100` on an HNSW-indexed table returns only about **40 rows**, even though the table holds millions. The server runs **pgvector 0.8** with default settings. What should you change?
     answers:
       - id: a
         text: Rebuild the index with `m = 64`
@@ -358,7 +358,7 @@ questions:
         why: |-
           `hnsw.ef_search` (default **40**) is the size of the candidate list and caps how many rows an index scan can return. Raise it to at least the `LIMIT`.
     explanation: |-
-      HNSW parameters:
+      HNSW parameters[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#index-options-1):
 
       | Parameter | When | Default |
       |---|---|---|
@@ -367,6 +367,8 @@ questions:
       | `hnsw.ef_search` | query | 40 |
 
       `ef_search` can be changed per session or with `SET LOCAL` per transaction, no rebuild needed. It is also the first knob to turn when recall is too low.
+
+      The other fix is an **iterative scan** (`hnsw.iterative_scan`)[^](https://github.com/pgvector/pgvector/tree/v0.8.7#iterative-index-scans). It is off by default in 0.8 and on by default in pgvector 1.0 (December 2026)[^](https://github.com/pgvector/pgvector/blob/master/CHANGELOG.md).
   - id: pg-inner-product-sign
     difficulty: medium
     article: pgvector#why-is-the-inner-product-negative
@@ -392,9 +394,9 @@ questions:
         why: |-
           L1 distance is `<+>`. And distances are well-defined; the issue here is purely the sign convention.
     explanation: |-
-      Postgres index scans only support ascending order for operators, so pgvector defines `<#>` as the **negative** inner product. Always sort ascending: `ORDER BY embedding <#> :q LIMIT k`.
+      Postgres index scans only support ascending order for operators, so pgvector defines `<#>` as the **negative** inner product.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#getting-started) Always sort ascending: `ORDER BY embedding <#> :q LIMIT k`.
 
-      To display a similarity score: inner product = `(a <#> b) * -1`, cosine similarity = `1 - (a <=> b)`. Compute those in the `SELECT` list, never in `ORDER BY`, or the index is skipped.
+      To display a similarity score: inner product = `(a <#> b) * -1`, cosine similarity = `1 - (a <=> b)`.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#distances) Compute those in the `SELECT` list, never in `ORDER BY`, or the index is skipped.
   - id: pg-gin-metadata
     difficulty: medium
     article: pgvector#jsonb-and-gin
@@ -422,8 +424,8 @@ questions:
     explanation: |-
       GIN on jsonb:
 
-      - `gin (metadata)` (default `jsonb_ops`): supports `@>`, `?`, `?|`, `?&`.
-      - `gin (metadata jsonb_path_ops)`: smaller and faster, supports `@>` (and jsonpath) only.
+      - `gin (metadata)` (default `jsonb_ops`): supports `@>`, `?`, `?|`, `?&`.[^](https://www.postgresql.org/docs/current/datatype-json.html#JSON-INDEXING)
+      - `gin (metadata jsonb_path_ops)`: smaller and faster, supports `@>` (and jsonpath) only.[^](https://www.postgresql.org/docs/current/datatype-json.html#JSON-INDEXING)
 
       Trap: `metadata->>'category' = 'faq'` uses neither. Rewrite it with `@>` or add a B-tree expression index on `(metadata->>'category')`. For a fixed, frequently filtered field like `tenant_id`, use a regular column.
   - id: pg-normalized-ip
@@ -451,7 +453,7 @@ questions:
         why: |-
           For unit-length vectors the inner product equals cosine similarity, so the ranking is identical, and it skips the norm calculation. It is the cheapest option.
     explanation: |-
-      For normalized vectors, **L2, cosine and inner product produce the same ranking**. Inner product is the cheapest to compute. Remember that `<#>` returns the negative value, so sort ascending.
+      For normalized vectors, **L2, cosine and inner product produce the same ranking**. Inner product is the cheapest to compute.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#performance) Remember that `<#>` returns the negative value, so sort ascending.
 
       If you are not sure whether vectors are normalized, cosine is the safe default.
   - id: pg-recall-no-rebuild
@@ -469,7 +471,7 @@ questions:
         text: Raise `ivfflat.probes` with `SET LOCAL`
         correct: true
         why: |-
-          `probes` (default 1) sets how many clusters a query searches. More probes means more candidates and better recall, adjustable per query with `SET LOCAL`.
+          `probes` (default 1 in pgvector 0.8) sets how many clusters a query searches. More probes means more candidates and better recall, adjustable per query with `SET LOCAL`.
       - id: c
         text: Raise `hnsw.ef_search` to 200 for the session
         why: |-
@@ -481,10 +483,10 @@ questions:
     explanation: |-
       Recall vs latency knobs, without a rebuild:
 
-      - IVFFlat: **`ivfflat.probes`** (default 1; start with `lists / 10` up to 1M rows, `sqrt(lists)` above).
-      - HNSW: **`hnsw.ef_search`** (default 40).
+      - IVFFlat: **`ivfflat.probes`** (start with `lists / 10` up to 1M rows, `sqrt(lists)` above[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#index-options)). The default is 1 in pgvector 0.8 and `sqrt(lists)` since 1.0[^](https://github.com/pgvector/pgvector/blob/master/CHANGELOG.md).
+      - HNSW: **`hnsw.ef_search`** (default 40).[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#index-options-1)
 
-      Build-time parameters (`lists`, `m`, `ef_construction`) need a rebuild. Note that `probes = lists` effectively means an exact search.
+      Build-time parameters (`lists`, `m`, `ef_construction`) need a rebuild. Note that `probes = lists` effectively means an exact search.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#inverted-file-with-flat-compression-ivfflat)
   - id: pg-post-filter
     difficulty: hard
     article: pgvector#filter-plus-vector-the-post-filtering-problem
@@ -513,15 +515,15 @@ questions:
         text: Enable `hnsw.iterative_scan = relaxed_order`
         correct: true
         why: |-
-          Iterative index scans (pgvector 0.8+) keep scanning the HNSW graph until enough rows pass the filter, solving the post-filtering shortfall. It is off by default.
+          Iterative index scans (pgvector 0.8+) keep scanning the HNSW graph until enough rows pass the filter, solving the post-filtering shortfall. It is off by default in 0.8.
       - id: d
         text: Change the operator from `<=>` to `<#>`
         why: |-
           Switching the metric would require a different index and does nothing about the filter being applied after the candidates are found.
     explanation: |-
-      With ANN indexes, `WHERE` filters are applied **after** the index scan. HNSW returns about `ef_search` (40) candidates; a selective filter discards most of them and you get fewer rows than the `LIMIT`, with no error.
+      With ANN indexes, `WHERE` filters are applied **after** the index scan. HNSW returns about `ef_search` (40) candidates; a selective filter discards most of them and you get fewer rows than the `LIMIT`, with no error.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#filtering)
 
-      Fixes: **iterative scans** (`hnsw.iterative_scan` / `ivfflat.iterative_scan`, pgvector 0.8+), a higher `ef_search`, a **partial index** for a fixed filter value, partitioning by the filter key, or a B-tree for very selective filters so the planner does an exact search on a small subset.
+      Fixes: **iterative scans** (`hnsw.iterative_scan` / `ivfflat.iterative_scan`, pgvector 0.8+[^](https://github.com/pgvector/pgvector/tree/v0.8.7#iterative-index-scans); on by default for HNSW since 1.0[^](https://github.com/pgvector/pgvector/blob/master/CHANGELOG.md)), a higher `ef_search`, a **partial index** for a fixed filter value, partitioning by the filter key, or a B-tree for very selective filters so the planner does an exact search on a small subset.
   - id: pg-3072-dims
     difficulty: hard
     article: pgvector#data-types
@@ -551,11 +553,11 @@ questions:
 
       - `vector`: up to **2,000** dimensions;
       - `halfvec`: up to **4,000**;
-      - `bit`: up to 64,000.
+      - `bit`: up to 64,000.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#hnsw)
 
-      For larger models either store `halfvec(n)` or request fewer dimensions from the embedding API (the `dimensions` parameter of text-embedding-3 models).
+      For larger models either store `halfvec(n)` or request fewer dimensions from the embedding API (the `dimensions` parameter of text-embedding-3 models).[^](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure#embeddings)
 
-      On Azure there is a third option: **DiskANN** (`pg_diskann` 0.6 and later) indexes up to **16,000** dimensions when product quantization is on (`product_quantized = true`, marked as preview in the docs).
+      On Azure there is a third option: **DiskANN** (`pg_diskann` 0.6 and later) indexes up to **16,000** dimensions when product quantization is on (`product_quantized = true`, marked as preview in the docs).[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-use-pgdiskann)
   - id: pg-ivfflat-build-order
     difficulty: hard
     article: pgvector#ivfflat
@@ -581,13 +583,13 @@ questions:
         why: |-
           IVFFlat derives its `lists` centroids from the data present at build time. Built on an empty table, the clusters are meaningless. Load data first, then create or `REINDEX`.
     explanation: |-
-      IVFFlat runs k-means on the existing rows to define its clusters. Rules:
+      IVFFlat runs k-means on the existing rows to define its clusters.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#inverted-file-with-flat-compression-ivfflat) Rules:
 
       - build it **after** loading representative data;
-      - `lists` ≈ `rows / 1000` (up to 1M rows) or `sqrt(rows)` above;
+      - `lists` ≈ `rows / 1000` (up to 1M rows) or `sqrt(rows)` above;[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#index-options)
       - after large changes in the data distribution, `REINDEX`.
 
-      pgvector only emits a NOTICE for a low-data build, so the problem shows up as bad recall, not an error. HNSW does not have this problem.
+      pgvector only emits a NOTICE for a low-data build, so the problem shows up as bad recall, not an error. HNSW does not have this problem.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#hierarchical-navigable-small-worlds-hnsw)
   - id: pg-pgbouncer-set
     difficulty: hard
     article: pgvector#pgbouncer-on-flexible-server
@@ -613,7 +615,7 @@ questions:
         why: |-
           There is no maximum of 100. Values of several hundred are common when recall matters.
     explanation: |-
-      Built-in PgBouncer on Flexible Server uses **transaction pooling**. A client keeps its pooler connection, but each transaction may be served by a different Postgres backend, so session state (`SET`, prepared statements, temp tables) does not carry over.
+      Built-in PgBouncer on Flexible Server uses **transaction pooling**.[^](https://learn.microsoft.com/azure/postgresql/connectivity/concepts-pgbouncer#enable-and-configure-pgbouncer) A client keeps its pooler connection, but each transaction may be served by a different Postgres backend, so session state (`SET`, prepared statements, temp tables) does not carry over.[^](https://www.pgbouncer.org/features.html)
 
       Put per-query settings inside the transaction:
 
@@ -652,7 +654,7 @@ questions:
 
       1. the operator matching the operator class (`<=>` for `vector_cosine_ops`);
       2. **ascending** order on that operator, not on an expression;
-      3. a **`LIMIT`**.
+      3. a **`LIMIT`**.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#querying)
 
       Compute similarity scores in the `SELECT` list instead: `SELECT 1 - (embedding <=> :q) AS similarity ... ORDER BY embedding <=> :q LIMIT 10`.
   - id: pg-partial-index
@@ -687,6 +689,6 @@ questions:
         why: |-
           Same predicate as the index definition, the matching cosine operator, ascending order and a `LIMIT`. All conditions for using the partial index are met.
     explanation: |-
-      A **partial index** only contains rows that satisfy its `WHERE` clause. The planner uses it only when it can prove the query's predicate implies the index predicate, so in practice use **exactly the same condition**.
+      A **partial index** only contains rows that satisfy its `WHERE` clause. The planner uses it only when it can prove the query's predicate implies the index predicate, so in practice use **exactly the same condition**.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#partial-indexes)
 
-      Partial vector indexes are a good fix for the post-filtering problem when a filter value is fixed and frequent (one index per category or per status). Combine with the usual rules: matching operator, ascending order, `LIMIT`.
+      Partial vector indexes are a good fix for the post-filtering problem when a filter value is fixed and frequent (one index per category or per status).[^](https://github.com/pgvector/pgvector/tree/v0.8.7#filtering) Combine with the usual rules: matching operator, ascending order, `LIMIT`.

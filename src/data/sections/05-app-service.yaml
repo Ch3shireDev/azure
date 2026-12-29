@@ -34,9 +34,9 @@ questions:
       Custom containers on App Service:
 
       - App Service assumes port **80** by default.
-      - For any other port, set the **`WEBSITES_PORT`** app setting.
-      - All app settings are injected into the container as **environment variables**.
-      - Pulling from ACR: give the app's managed identity `AcrPull` and set `acrUseManagedIdentityCreds`.
+      - For any other port, set the **`WEBSITES_PORT`** app setting.[^](https://learn.microsoft.com/azure/app-service/configure-custom-container#configure-port-number)
+      - All app settings are injected into the container as **environment variables**.[^](https://learn.microsoft.com/azure/app-service/configure-custom-container#configure-environment-variables)
+      - Pulling from ACR: give the app's managed identity `AcrPull` and set `acrUseManagedIdentityCreds`.[^](https://learn.microsoft.com/azure/app-service/configure-custom-container#use-managed-identity-to-pull-an-image-from-azure-container-registry)
 
       ```bash
       az webapp config appsettings set -g rg-ai -n rag-web \
@@ -73,7 +73,7 @@ questions:
         why: |-
           This placeholder syntax does not exist in App Service. The value would be passed literally as text.
     explanation: |-
-      Key Vault references in App Service and Azure Functions:
+      Key Vault references in App Service and Azure Functions[^](https://learn.microsoft.com/azure/app-service/app-service-key-vault-references#-understand-source-app-settings-from-key-vault):
 
       ```text
       @Microsoft.KeyVault(SecretUri=https://kv-ai.vault.azure.net/secrets/DbPassword/)
@@ -82,10 +82,10 @@ questions:
 
       Requirements:
       - a managed identity on the app (system- or user-assigned via `keyVaultReferenceIdentity`),
-      - the **Key Vault Secrets User** role (RBAC) or a `get` access policy,
+      - the **Key Vault Secrets User** role (RBAC) or a `get` access policy,[^](https://learn.microsoft.com/azure/app-service/app-service-key-vault-references#grant-your-app-access-to-a-key-vault)
       - network access to the vault.
 
-      Without a version in the URI, App Service picks up a rotated secret automatically (refresh within 24 hours, or immediately after a config change).
+      Without a version in the URI, App Service picks up a rotated secret automatically (refresh within 24 hours, or immediately after a config change).[^](https://learn.microsoft.com/azure/app-service/app-service-key-vault-references#rotation)
   - id: appservice-slot-setting
     difficulty: hard
     article: app-service#slot-settings-and-swaps
@@ -115,10 +115,10 @@ questions:
     explanation: |-
       During a swap:
 
-      - **Moves**: the code/image, general settings and app settings **not** marked as slot settings.
-      - **Stays**: settings marked as *deployment slot setting*, custom domains, TLS bindings, scale settings, WebJobs schedulers.
+      - **Moves**: the code/image, language version, and app settings and connection strings **not** marked as slot settings.[^](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#which-settings-are-swapped)
+      - **Stays**: settings marked as *deployment slot setting*, custom domains, TLS settings, scale settings, WebJobs schedulers.[^](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#which-settings-are-swapped)
 
-      Swap sequence: App Service applies the target slot's sticky settings to the source slot, warms up the instances (`applicationInitialization` or a ping to `/`), then switches routing. That gives you a swap without downtime. Slots require the **Standard** tier or higher.
+      Swap sequence: App Service applies the target slot's sticky settings to the source slot, warms up the instances (`applicationInitialization` or a ping to `/`), then switches routing.[^](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#swap-operation-steps) That gives you a swap without downtime. Slots require the **Standard** tier or higher.[^](https://learn.microsoft.com/azure/app-service/deploy-staging-slots)
   - id: appservice-env-vars
     difficulty: easy
     article: app-service#app-settings
@@ -144,7 +144,7 @@ questions:
         why: |-
           Resource tags are metadata for billing and organization. They are never passed to the application.
     explanation: |-
-      In App Service, **app settings** become environment variables for the app (including custom containers). They are encrypted at rest, and changing them restarts the app. For secrets, use a Key Vault reference as the app setting value instead of the secret itself.
+      In App Service, **app settings** become environment variables for the app (including custom containers). They are encrypted at rest, and changing them restarts the app.[^](https://learn.microsoft.com/azure/app-service/configure-common#configure-app-settings) For secrets, use a Key Vault reference as the app setting value instead of the secret itself.
   - id: appservice-slots-tier
     difficulty: easy
     article: app-service#slots-and-tiers
@@ -170,7 +170,7 @@ questions:
         why: |-
           Deployment slots are available from the **Standard** tier up (Premium and Isolated allow more slots).
     explanation: |-
-      Deployment slots are live apps with their own host names. You deploy to a staging slot, warm it up and validate, then **swap** with production with no downtime. They require the Standard, Premium or Isolated tier. Slot-specific (sticky) settings stay with the slot during a swap.
+      Deployment slots are live apps with their own host names. You deploy to a staging slot, warm it up and validate, then **swap** with production with no downtime. They require the Standard, Premium or Isolated tier.[^](https://learn.microsoft.com/azure/app-service/deploy-staging-slots) Slot-specific (sticky) settings stay with the slot during a swap.[^](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#make-an-app-setting-unswappable)
   - id: appservice-container-logs
     difficulty: easy
     article: app-service#container-logs
@@ -196,14 +196,14 @@ questions:
         why: |-
           The Activity Log records control plane operations (restarts, configuration changes), not the output of your container.
     explanation: |-
-      For custom containers:
+      For custom containers[^](https://learn.microsoft.com/azure/app-service/troubleshoot-diagnostic-logs#enable-application-logging-linuxcontainer):
 
       ```bash
       az webapp log config --name myapp --resource-group rg --docker-container-logging filesystem
       az webapp log tail --name myapp --resource-group rg
       ```
 
-      For long-term analysis, send **AppServiceConsoleLogs** to a Log Analytics workspace with diagnostic settings.
+      For long-term analysis, send **AppServiceConsoleLogs** to a Log Analytics workspace with diagnostic settings.[^](https://learn.microsoft.com/azure/app-service/troubleshoot-diagnostic-logs#send-logs-to-azure-monitor)
   - id: appservice-acr-mi
     difficulty: easy
     article: app-service#pulling-from-acr-with-a-managed-identity
@@ -229,7 +229,7 @@ questions:
         why: |-
           App Service does not offer a way to preload images into plan storage. The image must be pulled from a registry.
     explanation: |-
-      Keyless ACR pulls from App Service:
+      Keyless ACR pulls from App Service[^](https://learn.microsoft.com/azure/app-service/configure-custom-container#use-managed-identity-to-pull-an-image-from-azure-container-registry):
 
       1. Enable a system- or user-assigned managed identity on the web app.
       2. Grant it **AcrPull** on the registry.
@@ -259,7 +259,7 @@ questions:
         why: |-
           Scaling **up** (changing tier) is always a manual or scripted action. Autoscale only scales **out** the number of instances, and only if configured.
     explanation: |-
-      The App Service plan defines region, OS, tier and the number of instances. Every app in the plan runs on **all** of its instances and shares their resources. Isolate noisy or critical apps into separate plans. Scale **up** = bigger tier; scale **out** = more instances (manual or autoscale).
+      The App Service plan defines region, OS, tier and the number of instances. Every app in the plan runs on **all** of its instances and shares their resources.[^](https://learn.microsoft.com/azure/app-service/overview-hosting-plans) Isolate noisy or critical apps into separate plans. Scale **up** = bigger tier; scale **out** = more instances (manual or autoscale).[^](https://learn.microsoft.com/azure/app-service/manage-scale-up)
   - id: appservice-cd-webhook
     difficulty: medium
     article: app-service#continuous-deployment
@@ -285,7 +285,7 @@ questions:
         why: |-
           Enabling continuous deployment creates a webhook in ACR. Each push of the configured tag calls the app's endpoint, and App Service pulls and restarts with the new image.
     explanation: |-
-      Container continuous deployment in App Service: turn it on in the Deployment Center (or `az webapp deployment container config --enable-cd true`). App Service exposes a webhook URL; ACR calls it on push. Use it with a stable tag like `prod`, ideally deploying to a staging slot first.
+      Container continuous deployment in App Service: turn it on in the Deployment Center, and App Service adds the webhook to your ACR[^](https://learn.microsoft.com/azure/app-service/deploy-ci-cd-custom-container#enable-cicd). With the CLI, `az webapp deployment container config --enable-cd true` only prints the webhook URL, and you create the webhook yourself with `az acr webhook create`[^](https://learn.microsoft.com/azure/app-service/deploy-ci-cd-custom-container#automate-with-cli). Use it with a stable tag like `prod`, ideally deploying to a staging slot first.
   - id: appservice-kv-rotation
     difficulty: medium
     article: app-service#rotation-of-referenced-secrets
@@ -302,21 +302,21 @@ questions:
         why: |-
           App settings are environment variables loaded at startup. They do not change in the middle of a running process.
       - id: c
-        text: Within 24 hours, or right away after a restart
+        text: Within 24 hours, or right after a settings change
         correct: true
         why: |-
-          App Service re-fetches versionless references periodically (within 24 hours). Any configuration change or restart forces a refresh immediately.
+          App Service re-fetches versionless references periodically (within 24 hours). Any configuration change restarts the app and refetches all references immediately.
       - id: d
         text: Only after you redeploy the container image
         why: |-
-          The image is unrelated to app settings. A simple restart or configuration change is enough.
+          The image is unrelated to app settings. A configuration change is enough.
     explanation: |-
       Key Vault reference formats:
 
       - `@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/<name>/<version>)` - pinned version, never changes;
-      - `@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/<name>/)` or `(VaultName=...;SecretName=...)` - latest version, refreshed within 24 hours.
+      - `@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/<name>/)` or `(VaultName=...;SecretName=...)` - latest version, refreshed within 24 hours.[^](https://learn.microsoft.com/azure/app-service/app-service-key-vault-references#rotation)
 
-      The app's managed identity needs **Key Vault Secrets User** (RBAC) or a get-secret access policy.
+      The app's managed identity needs **Key Vault Secrets User** (RBAC) or a get-secret access policy.[^](https://learn.microsoft.com/azure/app-service/app-service-key-vault-references#grant-your-app-access-to-a-key-vault)
   - id: appservice-scale-out
     difficulty: medium
     article: app-service#scaling-up-and-out
@@ -342,7 +342,7 @@ questions:
         why: |-
           Many small requests are best handled by more instances. An autoscale rule (for example CPU above 70% adds an instance) adds capacity during peaks and removes it after.
     explanation: |-
-      **Scale up**: move to a bigger tier (more CPU/memory per instance, more features). **Scale out**: more instances, manual or with autoscale rules on metrics or schedules.
+      **Scale up**: move to a bigger tier (more CPU/memory per instance, more features). **Scale out**: more instances, manual or with autoscale rules on metrics or schedules.[^](https://learn.microsoft.com/azure/app-service/manage-scale-up)
 
       Stateless web APIs with many requests benefit most from scaling out. Keep at least two instances in production for availability.
   - id: appservice-health-check
@@ -370,7 +370,7 @@ questions:
         why: |-
           Auto-heal can recycle the process on conditions, but it does not remove a failing instance from the load balancer.
     explanation: |-
-      **Health check** (Monitoring > Health check): set a path that returns 200 when the instance is healthy. App Service pings it on every instance; after repeated failures the instance is taken out of rotation, and an instance that stays unhealthy is replaced. Use it with at least 2 instances. The health endpoint should check critical dependencies but stay fast.
+      **Health check** (Monitoring > Health check): set a path that returns 200 when the instance is healthy. App Service pings it on every instance; after 10 failed pings (configurable) the instance is taken out of rotation, and an instance that stays unhealthy for an hour is replaced.[^](https://learn.microsoft.com/azure/app-service/monitor-instances-health-check#how-health-check-works) Use it with at least 2 instances.[^](https://learn.microsoft.com/azure/app-service/monitor-instances-health-check#what-happens-if-my-app-runs-on-a-single-instance) The health endpoint should check critical dependencies but stay fast.
   - id: appservice-vnet-integration
     difficulty: medium
     article: app-service#vnet-integration
@@ -399,9 +399,9 @@ questions:
       Networking direction in App Service:
 
       - **Inbound** to the app: private endpoint, access restrictions, App Gateway/Front Door.
-      - **Outbound** from the app: **VNet integration** (subnet delegated to `Microsoft.Web/serverFarms`), NAT gateway, Hybrid Connections.
+      - **Outbound** from the app: **VNet integration** (subnet delegated to `Microsoft.Web/serverFarms`), NAT gateway, Hybrid Connections.[^](https://learn.microsoft.com/azure/app-service/overview-vnet-integration)
 
-      With VNet integration, also configure DNS so private endpoint names resolve to private IPs.
+      With VNet integration, also configure DNS so private endpoint names resolve to private IPs.[^](https://learn.microsoft.com/azure/app-service/overview-vnet-integration#private-endpoints)
   - id: appservice-easy-auth
     difficulty: medium
     article: app-service#built-in-authentication
@@ -427,7 +427,7 @@ questions:
         why: |-
           A managed identity is how the **app** authenticates to other services. It does not authenticate users calling the app.
     explanation: |-
-      App Service built-in authentication (Easy Auth) handles sign-in with Microsoft Entra ID and other providers in a module that runs before your code. Configure "Require authentication" to block anonymous requests. User claims are passed to the app in headers such as `X-MS-CLIENT-PRINCIPAL`.
+      App Service built-in authentication (Easy Auth) handles sign-in with Microsoft Entra ID and other providers in a module that runs before your code.[^](https://learn.microsoft.com/azure/app-service/overview-authentication-authorization) Configure "Require authentication" to block anonymous requests.[^](https://learn.microsoft.com/azure/app-service/configure-authentication-provider-aad) User claims are passed to the app in headers such as `X-MS-CLIENT-PRINCIPAL`.
   - id: appservice-persistent-storage
     difficulty: medium
     article: app-service#persistent-storage
@@ -455,8 +455,8 @@ questions:
     explanation: |-
       For custom Linux containers, files written inside the container are lost on restart unless they go to persistent storage:
 
-      - `WEBSITES_ENABLE_APP_SERVICE_STORAGE=true` persists `/home`;
-      - or mount Azure Storage (Azure Files or Blob) as a path.
+      - `WEBSITES_ENABLE_APP_SERVICE_STORAGE=true` persists `/home`;[^](https://learn.microsoft.com/azure/app-service/configure-custom-container#use-persistent-shared-storage)
+      - or mount Azure Storage (Azure Files or Blob) as a path.[^](https://learn.microsoft.com/azure/app-service/configure-custom-container#use-persistent-shared-storage)
 
       For user uploads, writing directly to Blob Storage from the app is usually the better design.
   - id: appservice-start-time
@@ -484,7 +484,7 @@ questions:
         why: |-
           Health check applies after startup to manage instances. The startup ping that is failing happens before that.
     explanation: |-
-      On startup, App Service pings the container's port until it responds. If it does not respond within **`WEBSITES_CONTAINER_START_TIME_LIMIT`** seconds (default 230, maximum 1,800), the container is restarted.
+      On startup, App Service pings the container's port until it responds. If it does not respond within **`WEBSITES_CONTAINER_START_TIME_LIMIT`** seconds (default 230, maximum 1,800), the container is restarted.[^](https://learn.microsoft.com/azure/app-service/reference-app-settings#app-environment)
 
       Long-term, consider loading the model lazily or from a mounted volume so the container starts listening quickly.
   - id: appservice-kv-user-identity
@@ -512,7 +512,7 @@ questions:
         why: |-
           Key Vault references work with both permission models. Switching models does not change which identity is used.
     explanation: |-
-      Key Vault references are resolved with the app's **system-assigned** identity by default. With a user-assigned identity:
+      Key Vault references are resolved with the app's **system-assigned** identity by default. With a user-assigned identity[^](https://learn.microsoft.com/azure/app-service/app-service-key-vault-references#access-vaults-with-a-user-assigned-identity):
 
       ```bash
       az webapp update --resource-group rg --name myapp \
@@ -548,8 +548,8 @@ questions:
       Swap operations:
 
       - **Swap**: warm-up with target settings, then switch.
-      - **Swap with preview**: stops after applying production settings to the staging slot, so you can validate; then **complete** or **cancel**.
-      - **Auto swap**: swap automatically after each deployment to the slot.
+      - **Swap with preview**: stops after applying production settings to the staging slot, so you can validate; then **complete** or **cancel**.[^](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#swap-with-preview-multiple-phase-swap)
+      - **Auto swap**: swap automatically after each deployment to the slot. Not supported on Linux or in Web App for Containers.[^](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#configure-auto-swap)
 
       Slot-specific (sticky) settings and connection strings stay with their slot through all of these.
   - id: appservice-connection-string-prefix
@@ -577,7 +577,7 @@ questions:
         why: |-
           Connection strings are exposed as environment variables with a type prefix: `SQLCONNSTR_`, `SQLAZURECONNSTR_`, `MYSQLCONNSTR_`, `POSTGRESQLCONNSTR_` or `CUSTOMCONNSTR_`.
     explanation: |-
-      App Service exposes **app settings** as environment variables with their own names and **connection strings** with a type prefix, for example `POSTGRESQLCONNSTR_Catalog`. .NET apps can read connection strings through `IConfiguration` without the prefix, but code reading raw environment variables must use the prefixed name.
+      App Service exposes **app settings** as environment variables with their own names and **connection strings** with a type prefix,[^](https://learn.microsoft.com/azure/app-service/configure-common#configure-connection-strings) for example `POSTGRESQLCONNSTR_Catalog`. .NET apps can read connection strings through `IConfiguration` without the prefix, but code reading raw environment variables must use the prefixed name.
   - id: appservice-swap-warmup
     difficulty: hard
     article: app-service#swap-warm-up
@@ -603,9 +603,9 @@ questions:
         why: |-
           That only affects how long App Service waits for the container to start listening. A listening app can still be cold.
     explanation: |-
-      Swap warm-up: before switching, App Service sends requests to the source slot (with the target slot's settings applied). Customize it with:
+      Swap warm-up: before switching, App Service sends requests to the source slot (with the target slot's settings applied).[^](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#swap-operation-steps) Customize it with:
 
       - `WEBSITE_SWAP_WARMUP_PING_PATH`: the path to ping, for example `/ready`;
-      - `WEBSITE_SWAP_WARMUP_PING_STATUSES`: the status codes that count as success, for example `200,202`.
+      - `WEBSITE_SWAP_WARMUP_PING_STATUSES`: the status codes that count as success, for example `200,202`.[^](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#specify-custom-warm-up)
 
       Windows apps can also use `applicationInitialization` in `web.config`.

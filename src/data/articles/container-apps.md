@@ -19,7 +19,7 @@
 
 The hierarchy is **environment → container app → revision → replica**.
 
-An environment is a **secure boundary**: apps inside it share a virtual network, a logging destination and Dapr components. Put services that talk to each other in one environment, and separate prod from dev with different environments. It is not a resource group, not a cluster you manage, and not a set of environment variables.
+An environment is a **secure boundary**[^](https://learn.microsoft.com/azure/container-apps/environment): apps inside it share a virtual network, a logging destination and Dapr components. Put services that talk to each other in one environment, and separate prod from dev with different environments. It is not a resource group, not a cluster you manage, and not a set of environment variables.
 
 ## Ingress and service discovery
 
@@ -31,23 +31,23 @@ An environment is a **secure boundary**: apps inside it share a virtual network,
 | **internal** | only apps in the **same environment** |
 | external | everything that can reach the environment's inbound IP |
 
-Whether "external" means the public internet also depends on the environment. In an **internal environment**, an app with external ingress is reachable from the virtual network but not from the internet.
+Whether "external" means the public internet also depends on the environment. In an **internal environment**, an app with external ingress is reachable from the virtual network but not from the internet.[^](https://learn.microsoft.com/azure/container-apps/ingress-overview#external-and-internal-ingress)
 
-Set `targetPort` to the port the container listens on. HTTP requests time out after **240 seconds**.
+Set `targetPort` to the port the container listens on. HTTP requests time out after **240 seconds**.[^](https://learn.microsoft.com/azure/container-apps/ingress-overview#http)
 
 ### Calling another app by name
 
-Inside one environment, an app is reachable by its **name**: `http://retriever`. No port, no public address and no IP lookup are needed. It works with internal ingress. Replica IP addresses change all the time, so never use them.
+Inside one environment, an app is reachable by its **name**: `http://retriever`.[^](https://learn.microsoft.com/azure/container-apps/connect-apps) No port, no public address and no IP lookup are needed. It works with internal ingress. Replica IP addresses change all the time, so never use them.
 
 ### Session affinity
 
-**Session affinity** (sticky sessions) sends all requests of one client to the **same replica**, using an HTTP cookie:
+**Session affinity** (sticky sessions) sends all requests of one client to the **same replica**, using an HTTP cookie[^](https://learn.microsoft.com/azure/container-apps/sticky-sessions):
 
 ```bash
 az containerapp ingress sticky-sessions set -n chat-api -g rg-ai --affinity sticky
 ```
 
-It needs **HTTP ingress** and **single revision mode**. TCP ingress and multiple revision mode are not supported. If the replica disappears, the client moves to another one, so keep important state in Redis or a database. Leave affinity off when you do not need it, because requests then spread more evenly.
+It needs **HTTP ingress** and **single revision mode**. TCP ingress and multiple revision mode are not supported.[^](https://learn.microsoft.com/azure/container-apps/sticky-sessions) If the replica disappears, the client moves to another one, so keep important state in Redis or a database. Leave affinity off when you do not need it, because requests then spread more evenly.
 
 ### Custom domains and TLS
 
@@ -59,13 +59,13 @@ It needs **HTTP ingress** and **single revision mode**. TCP ingress and multiple
 | Domain | Routing record | Ownership record |
 |---|---|---|
 | Subdomain, `api.contoso.com` | `CNAME` to the app's generated domain | `TXT` `asuid.api` with the verification code |
-| Apex, `contoso.com` | `A` to the environment's IP address | `TXT` `asuid` with the verification code |
+| Apex, `contoso.com` | `A` to the environment's IP address | `TXT` `asuid` with the verification code[^](https://learn.microsoft.com/azure/container-apps/custom-domains-managed-certificates#add-a-custom-domain-and-managed-certificate) |
 
-The certificate can be your own or a **free managed certificate**, which renews automatically. A managed certificate requires HTTP ingress, an app that is publicly reachable, and a `CNAME` that points **directly** to the app, not through Traffic Manager or a similar service.
+The certificate can be your own or a **free managed certificate**, which renews automatically. A managed certificate requires HTTP ingress, an app that is publicly reachable, and a `CNAME` that points **directly** to the app, not through Traffic Manager or a similar service.[^](https://learn.microsoft.com/azure/container-apps/custom-domains-managed-certificates#free-certificate-requirements)
 
 ### Dapr
 
-**Dapr** runs as a sidecar and hides infrastructure behind HTTP or gRPC APIs on `localhost:3500`: service invocation with retries and mTLS, **pub/sub**, state, bindings and secrets.
+**Dapr** runs as a sidecar and hides infrastructure behind HTTP or gRPC APIs on `localhost:3500`: service invocation with retries and mTLS, **pub/sub**, state, bindings and secrets.[^](https://learn.microsoft.com/azure/container-apps/dapr-overview#building-block-apis)
 
 ```text
 POST http://localhost:3500/v1.0/publish/orders-pubsub/new-orders
@@ -82,9 +82,9 @@ The code knows only the component name `orders-pubsub`. The **component**, defin
 | HTTP | concurrent requests (default 10 per replica) | yes |
 | TCP | concurrent connections | yes |
 | Custom, event-driven | Service Bus, Event Hubs, Kafka, Redis... | yes |
-| Custom, **CPU or memory** | utilization | **no** |
+| Custom, **CPU or memory** | utilization | **no**[^](https://keda.sh/docs/latest/scalers/cpu/) |
 
-Defaults: **min 0, max 10** replicas. An app with no ingress, min 0 and no custom rule scales to zero and never comes back, because nothing can wake it.
+Defaults: **min 0, max 10** replicas.[^](https://learn.microsoft.com/azure/container-apps/scale-app#scale-definition) An app with no ingress, min 0 and no custom rule scales to zero and never comes back, because nothing can wake it.[^](https://learn.microsoft.com/azure/container-apps/scale-app#scale-behavior)
 
 ### Scaling on Service Bus queue length
 
@@ -100,13 +100,13 @@ az containerapp update -n embedder -g rg-ai \
 
 ### Scale rules with a managed identity
 
-KEDA must read the queue length, so the **scale rule** needs its own authentication: a secret with a connection string, or a **managed identity** (`--scale-rule-identity system`, or a user-assigned identity's resource ID) with a Service Bus data role.
+KEDA must read the queue length, so the **scale rule** needs its own authentication: a secret with a connection string, or a **managed identity** (`--scale-rule-identity system`, or a user-assigned identity's resource ID) with a Service Bus data role.[^](https://learn.microsoft.com/azure/container-apps/managed-identity#scale-rules)
 
 The identity used by your *code* does not automatically authenticate the *scaler*. Configure both.
 
 ### Cold start
 
-Scaling to zero costs nothing while idle, but the first request waits for a replica to start and load the model. If users need fast answers at all times, set **min replicas to 1**. An idle replica is billed at a reduced rate, so this is usually the cheapest fix. More *maximum* replicas or bigger CPU limits do not help when the count is zero.
+Scaling to zero costs nothing while idle, but the first request waits for a replica to start and load the model. If users need fast answers at all times, set **min replicas to 1**. An idle replica is billed at a reduced rate[^](https://learn.microsoft.com/azure/container-apps/billing), so this is usually the cheapest fix. More *maximum* replicas or bigger CPU limits do not help when the count is zero.
 
 ## Revisions and traffic
 
@@ -117,6 +117,8 @@ Scaling to zero costs nothing while idle, but the first request waits for a repl
 | **Single** (default) | the new revision becomes ready, takes all traffic, the old one is deactivated |
 | **Multiple** | several revisions stay active; you control the traffic |
 
+Source: revision modes[^](https://learn.microsoft.com/azure/container-apps/revisions#revision-modes).
+
 In single mode, a new revision that fails to start gets no traffic, so the old one keeps serving.
 
 ### What creates a new revision
@@ -126,9 +128,11 @@ In single mode, a new revision that fails to start gets no traffic, so the old o
 | **Revision** (`properties.template`) | image, command, **environment variables**, CPU and memory, probes, scale rules, volumes | **yes** |
 | **Application** (`properties.configuration`) | **secrets**, ingress, traffic weights, registries, Dapr, revision mode | **no** |
 
+Source: change types[^](https://learn.microsoft.com/azure/container-apps/revisions#change-types).
+
 ### Traffic splitting
 
-Canary and A/B releases need **multiple** mode and traffic **weights** that add up to 100:
+Canary and A/B releases need **multiple** mode and traffic **weights** that add up to 100[^](https://learn.microsoft.com/azure/container-apps/traffic-splitting):
 
 ```bash
 az containerapp revision set-mode -n rag-api -g rg-ai --mode multiple
@@ -140,13 +144,13 @@ Rolling back is another weight change, with no new deployment. Two separate apps
 
 ### Revision labels
 
-A **label** gives a revision its own **stable URL**, independent of traffic weights. Deploy the candidate with 0% traffic, attach the label `next`, let testers use its URL, then move the label to the following candidate. The URL stays the same. Revision-specific URLs change with every revision.
+A **label** gives a revision its own **stable URL**, independent of traffic weights.[^](https://learn.microsoft.com/azure/container-apps/revisions#labels) Deploy the candidate with 0% traffic, attach the label `next`, let testers use its URL, then move the label to the following candidate. The URL stays the same. Revision-specific URLs change with every revision.
 
 ## Secrets
 
 ### Defining and referencing secrets
 
-A secret takes **two steps**: define it on the app, then reference it from an environment variable.
+A secret takes **two steps**: define it on the app, then reference it from an environment variable.[^](https://learn.microsoft.com/azure/container-apps/manage-secrets)
 
 ```bash
 az containerapp secret set -n rag-api -g rg-ai \
@@ -160,13 +164,13 @@ az containerapp update -n rag-api -g rg-ai \
 
 ### Secrets from Key Vault
 
-The format is `keyvaultref:<secret URI>,identityref:<identity>`, where the identity is `system` or the **resource ID** of a user-assigned identity. That identity needs **Key Vault Secrets User**.
+The format is `keyvaultref:<secret URI>,identityref:<identity>`, where the identity is `system` or the **resource ID** of a user-assigned identity. That identity needs **Key Vault Secrets User**.[^](https://learn.microsoft.com/azure/container-apps/manage-secrets#reference-secret-from-key-vault)
 
-With a **versionless** URI, Container Apps picks up a new version within about **30 minutes** and restarts active revisions that use the secret in an environment variable. A versioned URI stays pinned.
+With a **versionless** URI, Container Apps picks up a new version within about **30 minutes** and restarts active revisions that use the secret in an environment variable.[^](https://learn.microsoft.com/azure/container-apps/manage-secrets#key-vault-secret-uri-and-secret-rotation) A versioned URI stays pinned.
 
 ### Updating a secret
 
-When you change the value of a secret stored in the app, running replicas **keep the old value**: secrets are application-scoped, so no revision is created. Then either:
+When you change the value of a secret stored in the app, running replicas **keep the old value**: secrets are application-scoped, so no revision is created.[^](https://learn.microsoft.com/azure/container-apps/manage-secrets) Then either:
 
 - restart the revision: `az containerapp revision restart`, or
 - deploy a new revision.
@@ -178,7 +182,7 @@ az containerapp registry set -n api -g rg-ai \
   --server contosoai.azurecr.io --identity system
 ```
 
-The identity needs **AcrPull**. Prefer a **user-assigned** identity: it exists before the app, so the role can be granted before the first image pull. A system-assigned identity is created together with the app, too late for the first deployment.
+The identity needs **AcrPull**. Prefer a **user-assigned** identity[^](https://learn.microsoft.com/azure/container-apps/managed-identity-image-pull): it exists before the app, so the role can be granted before the first image pull. A system-assigned identity is created together with the app, too late for the first deployment.
 
 ## Health probes
 
@@ -188,7 +192,7 @@ The identity needs **AcrPull**. Prefer a **user-assigned** identity: it exists b
 | Liveness | is the app stuck? | the container restarts |
 | **Readiness** | can it take traffic **now**? | the replica gets no traffic |
 
-"Users get errors before the model is loaded" → a **readiness** probe on a path that returns 200 only after loading. Probes use HTTP(S) or TCP. `exec` and gRPC probes are not supported.
+"Users get errors before the model is loaded" → a **readiness** probe on a path that returns 200 only after loading. Probes use HTTP(S) or TCP. `exec` and gRPC probes are not supported.[^](https://learn.microsoft.com/azure/container-apps/health-probes#restrictions)
 
 ## Jobs
 
@@ -197,27 +201,27 @@ The identity needs **AcrPull**. Prefer a **user-assigned** identity: it exists b
 | Trigger | Use it for |
 |---|---|
 | Manual | on-demand tasks: `az containerapp job start` |
-| **Schedule** | cron in **UTC**: `0 1 * * *` is every night at 01:00 |
+| **Schedule** | cron in **UTC**[^](https://learn.microsoft.com/azure/container-apps/jobs#scheduled-jobs): `0 1 * * *` is every night at 01:00 |
 | **Event** | one execution per message or batch, driven by KEDA |
 
-An **app** restarts its container when it exits. A **job** treats exit as success. "Runs and then exits" is always a job.
+An **app** restarts its container when it exits. A **job** runs for a finite time and stops when it is done.[^](https://learn.microsoft.com/azure/container-apps/jobs#compare-container-apps-and-jobs) "Runs and then exits" is always a job.
 
 ### Event-driven jobs
 
-For long, isolated units of work, such as a 30-minute document ingestion per message, use an **event** job with a Service Bus rule. Each execution gets its own replica and runs to completion, and nothing runs while the queue is empty. Tune `replicaTimeout`, `replicaRetryLimit` and `parallelism`.
+For long, isolated units of work, such as a 30-minute document ingestion per message, use an **event** job with a Service Bus rule. Each execution gets its own replica and runs to completion[^](https://learn.microsoft.com/azure/container-apps/jobs#event-driven-jobs), and nothing runs while the queue is empty. Tune `replicaTimeout`, `replicaRetryLimit` and `parallelism`.
 
 A scaled *app* is a worse fit here: scale-in can stop a replica in the middle of a long message.
 
 ## Logs
 
-- **Console logs** are the stdout/stderr of your container: `az containerapp logs show -n api -g rg-ai --follow`, or the `ContainerAppConsoleLogs_CL` table.
-- **System logs** are platform events such as image pull errors and probe failures: `--type system`, or `ContainerAppSystemLogs_CL`.
+- **Console logs** are the stdout/stderr of your container: `az containerapp logs show -n api -g rg-ai --follow`, or the `ContainerAppConsoleLogs_CL` table.[^](https://learn.microsoft.com/azure/container-apps/log-monitoring#console-logs)
+- **System logs** are platform events such as image pull errors and probe failures: `--type system`, or `ContainerAppSystemLogs_CL`.[^](https://learn.microsoft.com/azure/container-apps/log-monitoring#system-logs)
 
 If the container never started, there are no console logs. Look at the system logs.
 
 ### Container console
 
-Logs show what the app prints. To look around **inside** a running container, open a shell:
+Logs show what the app prints. To look around **inside** a running container, open a shell[^](https://learn.microsoft.com/azure/container-apps/container-console):
 
 ```bash
 az containerapp exec -n api -g rg-ai

@@ -2,10 +2,10 @@
 
 ## The exam in numbers
 
-AI-200 is the successor of AZ-204 (retired on July 31, 2026): a backend developer exam with AI in the name, but no model training. It asks where to keep embeddings, how to push them through a queue, and how to debug all of it at 3 a.m.
+AI-200 is the successor of AZ-204 (retired on July 31, 2026[^](https://learn.microsoft.com/credentials/certifications/exams/az-204)): a backend developer exam with AI in the name, but no model training. It asks where to keep embeddings, how to push them through a queue, and how to debug all of it at 3 a.m.
 
-- 120 minutes, passing score 700/1000, proctored, possibly with interactive items.
-- Microsoft explicitly lists **Python** as a required skill, not C#. It is not confirmed which language the exam snippets use, so do the SDK labs in Python and read the .NET equivalents alongside.
+- 120 minutes[^](https://learn.microsoft.com/credentials/certifications/exams/ai-200/), passing score 700/1000[^](https://learn.microsoft.com/credentials/certifications/resources/study-guides/ai-200), proctored, possibly with interactive items.
+- Microsoft explicitly lists **Python** as a required skill, not C#.[^](https://learn.microsoft.com/credentials/certifications/resources/study-guides/ai-200#audience-profile) It is not confirmed which language the exam snippets use, so do the SDK labs in Python and read the .NET equivalents alongside.
 - Dropped from AZ-204: Blob SDK, MSAL/Graph, SAS, API Management, Event Hubs, Container Instances. Added: AKS, PostgreSQL with pgvector, Azure Managed Redis, OpenTelemetry.
 
 | Domain | Weight | What exactly |
@@ -14,6 +14,8 @@ AI-200 is the successor of AZ-204 (retired on July 31, 2026): a backend develope
 | Containerization | 20–25% | ACR + ACR Tasks, App Service with containers (env vars, secrets), Container Apps (revisions, KEDA), AKS from manifests, logs and troubleshooting on AKS/ACA |
 | Connecting services | 20–25% | Service Bus (queues, topics, subscriptions, DLQ), Event Grid (filters, custom events, retry), Azure Functions (triggers, bindings, deployment) |
 | Security and monitoring | 20–25% | Key Vault (rotation, retrieval), App Configuration, OpenTelemetry SDK, KQL |
+
+Source: skills measured[^](https://learn.microsoft.com/credentials/certifications/resources/study-guides/ai-200#skills-measured).
 
 The official course [AI-200T00](https://learn.microsoft.com/training/courses/ai-200t00) has 9 learning paths in the same order as the table (containers, Container Apps, AKS, Cosmos, PostgreSQL, Redis, backend integration, secrets and configuration, observability). The plan below follows that order.
 
@@ -64,7 +66,7 @@ The services in scope, grouped by the study guide domains, with the keywords the
 - **Azure Key Vault**: secrets/keys/certificates, RBAC vs access policies, secret versions, rotation policy (near-expiry event through Event Grid), soft delete and purge protection.
 - **Azure App Configuration**: key-values with labels, feature flags, Key Vault references, refresh through a sentinel key, snapshots.
 - **Managed identity** (everywhere): system- vs user-assigned, `DefaultAzureCredential`, RBAC role assignments.
-- **Application Insights + OpenTelemetry**: Azure Monitor OpenTelemetry Distro, spans (`ActivitySource`), metrics (`Meter`), `traceparent` propagation, sampling.
+- **Application Insights + OpenTelemetry**: Microsoft OpenTelemetry Distro, span kinds, spans (`ActivitySource`), metrics (`Meter`), `traceparent` propagation, sampling.
 - **Log Analytics + KQL**: `where`, `project`, `summarize count() by bin(timestamp, 5m)`, `join`, `render`, tables `requests`, `dependencies`, `traces`, `exceptions`, `ContainerLogV2`.
 
 Out of scope, so don't waste time on it: Blob SDK, MSAL/Graph, SAS, API Management, Event Hubs, Container Instances.
@@ -136,7 +138,7 @@ Eight weeks, 100 hours, on average 12–13 hours a week: about 2 hours on weekda
 ### Week 7 (Jan 18–24): observability and gluing it all together, 14 h
 
 - Learn: "Observe and troubleshoot apps on Azure" (2 h).
-- OTel lab: Azure Monitor OpenTelemetry Distro, custom spans and metrics, trace context propagation through Service Bus, sampling (2.5 h).
+- OTel lab: Microsoft OpenTelemetry Distro, custom spans and metrics, trace context propagation through Service Bus, sampling (2.5 h).
 - KQL: `where`, `project`, `summarize`, `bin`, `join`, `render`, tables `requests`, `dependencies`, `traces`, `ContainerLogV2` (2.5 h). This is where people who think "it'll be fine" lose points.
 - Mini-project: Container App → Service Bus → Function → Cosmos/Postgres with vectors → Redis cache, all with tracing, secrets in Key Vault (5 h). One end-to-end flow teaches more than five separate modules.
 - Practice assessment #2 and a list of topics below 70% (2 h).
@@ -163,6 +165,8 @@ A free Azure account gives 200 USD of credit for 30 days; after that you must sw
 | AKS | Cluster management free, you pay for nodes | 1 node, deleted after the lab |
 | Managed Redis | None | Redis Stack in Docker, Azure for one hour only |
 
+Sources: free services[^](https://azure.microsoft.com/en-us/pricing/free-services) and the Cosmos DB free tier[^](https://learn.microsoft.com/azure/cosmos-db/free-tier).
+
 Rules to avoid an invoice made of your own mistakes:
 
 - Every lab in its own resource group, and after the lab `az group delete -n <rg> --yes --no-wait`. Every one, no exceptions.
@@ -181,7 +185,7 @@ The official [practice assessment](http://aka.ms/AI200-PA) is free and, accordin
 - Paid practice tests from Udemy and similar sites only as an extra. Quality varies, and the exam is new, so some of them are reworked AZ-204 questions.
 - Before the exam, go through the [exam sandbox](https://aka.ms/examdemo), so case studies and interactive items don't surprise you on the clock.
 - Online exam with Pearson VUE: a system test the day before, a clean desk, 30 minutes of slack for check-in.
-- If you fail, a retake is possible after 24 hours. That is not an excuse to go in unprepared, just a reminder that the world doesn't end.
+- If you fail, a retake is possible after 24 hours.[^](https://learn.microsoft.com/credentials/certifications/exams/ai-200/) That is not an excuse to go in unprepared, just a reminder that the world doesn't end.
 
 ## Sources
 

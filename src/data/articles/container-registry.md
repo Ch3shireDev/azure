@@ -39,20 +39,22 @@ Use the full reference in Kubernetes manifests, App Service and Container Apps. 
 | Customer-managed keys, IP rules | no | no | **yes** |
 | Retention policy for untagged manifests | no | no | yes (preview) |
 
+Source: ACR tiers and limits[^](https://learn.microsoft.com/azure/container-registry/container-registry-skus#sku-features-and-limits).
+
 You change the tier in place: `az acr update --name contosoai --sku Premium`.
 
 ### Geo-replication
 
-One registry, several regions, **one name**. A cluster in East US pulls from `contosoai.azurecr.io` just like a cluster in West Europe, and Azure routes the request to the nearest replica. You push once, and the images replicate to every region.
+One registry, several regions, **one name**. A cluster in East US pulls from `contosoai.azurecr.io` just like a cluster in West Europe, and Azure routes the request to the replica with the best network performance, usually the nearest one.[^](https://learn.microsoft.com/azure/container-registry/container-registry-geo-replication) You push once, and the images replicate to every region.
 
-Premium registries can also enable **regional endpoints**, such as `contosoai.eastus.geo.azurecr.io`. They pin a client to one replica, for example to avoid replication lag in a pipeline. They do not fail over automatically, and the global name keeps working next to them.
+Premium registries can also enable **regional endpoints**, such as `contosoai.eastus.geo.azurecr.io`. They pin a client to one replica, for example to avoid replication lag in a pipeline.[^](https://learn.microsoft.com/azure/container-registry/container-registry-geo-replication#regional-endpoints-of-a-geo-replicated-registry) They do not fail over automatically,[^](https://learn.microsoft.com/azure/container-registry/container-registry-geo-replication#health-aware-failover) and the global name keeps working next to them.
 
 ### Private endpoints
 
-"Reachable only from the virtual network through a private IP" means a **private endpoint**, which requires **Premium**. On Basic or Standard the first step is always the upgrade. Then:
+"Reachable only from the virtual network through a private IP" means a **private endpoint**, which requires **Premium**.[^](https://learn.microsoft.com/azure/container-registry/container-registry-private-endpoints) On Basic or Standard the first step is always the upgrade. Then:
 
 1. add the private endpoint,
-2. configure private DNS (`privatelink.azurecr.io`) for both the login server and the data endpoint,
+2. configure private DNS (`privatelink.azurecr.io`) for both the login server and the data endpoint,[^](https://learn.microsoft.com/azure/container-registry/container-registry-private-endpoints#get-endpoint-ip-configuration)
 3. disable public network access.
 
 Remember that build agents outside the network, including default ACR Tasks agents, lose access too.
@@ -68,11 +70,13 @@ Remember that build agents outside the network, including default ACR Tasks agen
 | AcrDelete | delete images | cleanup jobs |
 | Contributor, Owner | manage the registry itself | administrators, not workloads |
 
-The **AcrImageSigner** role belongs to Docker Content Trust. Content trust cannot be enabled on new registries since May 31, 2026, and it will be removed on March 31, 2028. The Notary Project replaces it.
+Microsoft keeps a full list of ACR roles[^](https://learn.microsoft.com/azure/container-registry/container-registry-rbac-built-in-roles-overview).
+
+The **AcrImageSigner** role belongs to Docker Content Trust. Content trust cannot be enabled on new registries since May 31, 2026, and it will be removed on March 31, 2028.[^](https://learn.microsoft.com/azure/container-registry/container-registry-content-trust) The Notary Project replaces it.
 
 ### Registries with ABAC permissions
 
-A registry can use the permissions mode "RBAC Registry + **ABAC Repository Permissions**". Role assignments can then be limited to single repositories, but the classic roles are **not honored**:
+A registry can use the permissions mode "RBAC Registry + **ABAC Repository Permissions**". Role assignments can then be limited to single repositories, but the classic roles are **not honored**[^](https://learn.microsoft.com/azure/container-registry/container-registry-rbac-abac-repository-permissions#effect-on-existing-role-assignments):
 
 | Task | RBAC registry | ABAC-enabled registry |
 |---|---|---|
@@ -80,7 +84,7 @@ A registry can use the permissions mode "RBAC Registry + **ABAC Repository Permi
 | Push and pull | `AcrPush` | **Container Registry Repository Writer** |
 | Push, pull and delete | `AcrPush` + `AcrDelete` | Container Registry Repository Contributor |
 
-In this mode, `az aks update --attach-acr` is not supported, so assign the Reader role to the kubelet identity yourself. ACR Tasks and `az acr build` also lose their default access to the registry. Assign the new roles **before** you switch an existing registry.
+In this mode, `az aks update --attach-acr` is not supported[^](https://learn.microsoft.com/azure/aks/cluster-container-registry-integration), so assign the Reader role to the kubelet identity yourself. ACR Tasks and `az acr build` also lose their default access to the registry.[^](https://learn.microsoft.com/azure/container-registry/container-registry-rbac-abac-repository-permissions#effect-on-acr-tasks) Assign the new roles **before** you switch an existing registry.
 
 ### Attaching ACR to AKS
 
@@ -88,11 +92,11 @@ In this mode, `az aks update --attach-acr` is not supported, so assign the Reade
 az aks update -n aks-ai -g rg-ai --attach-acr contosoai
 ```
 
-The command assigns **AcrPull** to the cluster's **kubelet identity**, the managed identity the nodes use to pull images. No `imagePullSecrets`, no stored password. You need permission to create role assignments (for example Owner) on the registry.
+The command assigns **AcrPull** to the cluster's **kubelet identity**, the managed identity the nodes use to pull images.[^](https://learn.microsoft.com/azure/aks/cluster-container-registry-integration) No `imagePullSecrets`, no stored password. You need permission to create role assignments (for example Owner) on the registry.[^](https://learn.microsoft.com/azure/aks/cluster-container-registry-integration#before-you-begin)
 
 ### The admin user
 
-The admin user is a **single shared account** with full pull and push rights and two passwords. It is **disabled by default**, cannot be scoped to a repository, and hides who did what. Use it for a quick test, never in production.
+The admin user is a **single shared account** with full pull and push rights and two passwords. It is **disabled by default**, cannot be scoped to a repository, and hides who did what.[^](https://learn.microsoft.com/azure/container-registry/container-registry-authentication#admin-account) Use it for a quick test, never in production.
 
 ### Logging in without Docker
 
@@ -102,11 +106,11 @@ The admin user is a **single shared account** with full pull and push rights and
 az acr login --name contosoai --expose-token
 ```
 
-Pass the token to the tool (Kaniko, Buildah, ORAS, Helm) with the user name `00000000-0000-0000-0000-000000000000`. The token is short-lived.
+Pass the token to the tool (Kaniko, Buildah, ORAS, Helm) with the user name `00000000-0000-0000-0000-000000000000`. The token is valid for 3 hours.[^](https://learn.microsoft.com/azure/container-registry/container-registry-authentication#use-az-acr-login-without-docker-daemon)[^](https://learn.microsoft.com/azure/container-registry/container-registry-authentication#authenticate-with-microsoft-entra-id)
 
 ### Tokens and scope maps
 
-For someone **outside your Entra tenant** who needs a single repository:
+For someone **outside your Entra tenant** who needs a single repository[^](https://learn.microsoft.com/azure/container-registry/container-registry-token-based-repository-permissions):
 
 ```bash
 az acr token create --name partner --registry contosoai \
@@ -120,7 +124,7 @@ az acr token create --name partner --registry contosoai \
 
 ### Anonymous pull
 
-`az acr update --name contosoai --anonymous-pull-enabled` lets anyone pull **without signing in**. It needs **Standard or Premium** and applies to the **whole registry**, not to one repository. Keep public images in a dedicated registry.
+`az acr update --name contosoai --anonymous-pull-enabled` lets anyone pull **without signing in**. It needs **Standard or Premium** and applies to the **whole registry**, not to one repository.[^](https://learn.microsoft.com/azure/container-registry/anonymous-pull-access) Keep public images in a dedicated registry.
 
 ## Building images with ACR Tasks
 
@@ -130,7 +134,7 @@ az acr token create --name partner --registry contosoai \
 az acr build --registry contosoai --image rag-api:1.4.0 .
 ```
 
-The CLI uploads the current directory as build context, ACR builds the image in Azure and pushes it. Neither your laptop nor the CI agent needs Docker. The final `.` is the context and is easy to forget.
+The CLI uploads the current directory as build context, ACR builds the image in Azure and pushes it. Neither your laptop nor the CI agent needs Docker.[^](https://learn.microsoft.com/azure/container-registry/container-registry-tasks-overview#quick-tasks) The final `.` is the context and is easy to forget.
 
 ### Automatic triggers
 
@@ -138,11 +142,11 @@ The CLI uploads the current directory as build context, ACR builds the image in 
 
 - a **source commit** or pull request,
 - a **base image update**,
-- a **schedule**.
+- a **schedule**[^](https://learn.microsoft.com/azure/container-registry/container-registry-tasks-overview#automatically-triggered-tasks).
 
 ### Base image updates
 
-A task tracks the image in the `FROM` line. When that base image changes, for example after a security patch, the task **rebuilds your image without a commit**. This is ACR's answer to OS and framework patching. Base images in the same registry trigger right away, while public registries such as Docker Hub are checked periodically.
+A task tracks the image in the `FROM` line. When that base image changes, for example after a security patch, the task **rebuilds your image without a commit**. This is ACR's answer to OS and framework patching. Base images in an Azure container registry trigger right away, while public ones on Docker Hub or MCR are checked every 10 to 60 minutes.[^](https://learn.microsoft.com/azure/container-registry/container-registry-tasks-base-images#base-image-notifications)
 
 ### Scheduled tasks
 
@@ -152,11 +156,11 @@ az acr task create --registry contosoai --name nightly \
   --file Dockerfile --schedule "0 2 * * *" --commit-trigger-enabled false
 ```
 
-The schedule is a **cron** expression in **UTC**: `0 2 * * *` is every day at 02:00.
+The schedule is a **cron** expression in **UTC**[^](https://learn.microsoft.com/azure/container-registry/container-registry-tasks-scheduled#cron-expressions): `0 2 * * *` is every day at 02:00.
 
 ### Multi-step tasks
 
-When you need build, test and push in one flow, describe it in YAML:
+When you need build, test and push in one flow, describe it in YAML[^](https://learn.microsoft.com/azure/container-registry/container-registry-tasks-multi-step):
 
 ```yaml
 version: v1.1.0
@@ -179,7 +183,7 @@ az acr task credential add --name mytask --registry contosoai \
   --login-server contosoprod.azurecr.io --use-identity [system]
 ```
 
-Identity, role on the target registry, credential entry: all three are needed.
+Identity, role on the target registry, credential entry: all three are needed.[^](https://learn.microsoft.com/azure/container-registry/container-registry-tasks-authentication-managed-identity)
 
 ## Bringing in external images
 
@@ -189,18 +193,18 @@ Identity, role on the target registry, credential entry: all three are needed.
 az acr import --name contosoai --source docker.io/library/redis:7.4 --image redis:7.4
 ```
 
-The copy runs **server-side**, so no Docker is required. It works from Docker Hub, other public registries and other ACRs, including ones in other subscriptions.
+The copy runs **server-side**, so no Docker is required. It works from Docker Hub, other public registries and other ACRs, including ones in other subscriptions or tenants.[^](https://learn.microsoft.com/azure/container-registry/container-registry-import-images)
 
 ### Controlling base images
 
-Building directly from Docker Hub gives you rate limits and untested updates. The recommended pattern:
+Building directly from Docker Hub gives you rate limits and untested updates. The recommended pattern[^](https://learn.microsoft.com/azure/container-registry/container-registry-tasks-base-images#maintain-copies-of-base-images):
 
 1. **Import** the public base image into your registry, for example as `base/python:3.12-slim`.
 2. Test it there.
 3. Build app images `FROM contosoai.azurecr.io/base/python:3.12-slim`.
 4. A base image trigger rebuilds the apps when *your* copy changes.
 
-**Artifact cache** is a related feature: cache rules pull upstream images through ACR on demand. It solves rate limits, but it has no testing gate.
+**Artifact cache** is a related feature: cache rules pull upstream images through ACR on demand.[^](https://learn.microsoft.com/azure/container-registry/artifact-cache-overview) It solves rate limits, but it has no testing gate.
 
 ## Tags, digests and locking
 
@@ -212,7 +216,7 @@ A **tag** is a movable label: pushing `1.4.0` again silently points it at new co
 contosoai.azurecr.io/rag-api@sha256:9f2c...
 ```
 
-"Exactly the bytes that passed testing" means **deploy by digest**. Use stable tags (`3.12-slim`) for base images that receive patches, and unique tags (build ID, commit SHA) for deployments. `latest` guarantees nothing.
+"Exactly the bytes that passed testing" means **deploy by digest**. Use stable tags (`3.12-slim`) for base images that receive patches, and unique tags (build ID, commit SHA) for deployments.[^](https://learn.microsoft.com/azure/container-registry/container-registry-image-tag-version) `latest` guarantees nothing.
 
 ### Locking images
 
@@ -221,21 +225,21 @@ az acr repository update --name contosoai --image rag-api:1.4.0 \
   --write-enabled false --delete-enabled false
 ```
 
-`--write-enabled false` blocks overwriting, `--delete-enabled false` blocks deletion. Locking one **image** leaves the repository open for new tags; locking the **repository** does not.
+`--write-enabled false` blocks overwriting, `--delete-enabled false` blocks deletion.[^](https://learn.microsoft.com/azure/container-registry/container-registry-image-lock) Locking one **image** leaves the repository open for new tags; locking the **repository** does not.
 
 ## Cleaning up images
 
 ```bash
-PURGE="acr purge --filter 'rag-api:.*' --ago 30d --keep 10 --untagged"
+PURGE="acr purge --filter 'rag-api:.*' --ago 30d --min-tags 10 --untagged"
 az acr task create --name weekly-purge --registry contosoai \
   --cmd "$PURGE" --schedule "0 1 * * Sun" --context /dev/null
 ```
 
-- **`acr purge`** in a scheduled task deletes by age and pattern and can keep the newest N tags. Try it with `--dry-run` first.
-- The **retention policy** (Premium, preview) removes only **untagged** manifests after N days. It does not touch old tagged images.
+- **`acr purge`** in a scheduled task deletes by age and pattern and can protect the newest N tags with `--min-tags`[^](https://learn.microsoft.com/azure/container-registry/container-registry-auto-purge). The command is still marked as preview. Try it with `--dry-run` first.
+- The **retention policy** (Premium, preview) removes only **untagged** manifests after N days.[^](https://learn.microsoft.com/azure/container-registry/container-registry-retention-policy) It does not touch old tagged images.
 - Locked images are skipped unless you add `--include-locked`.
 
-Do not purge untagged manifests if you deploy by digest, because those may be exactly the images in use.
+Do not purge untagged manifests if you deploy by digest, because those may be exactly the images in use.[^](https://learn.microsoft.com/azure/container-registry/container-registry-retention-policy)
 
 ## Exam traps
 

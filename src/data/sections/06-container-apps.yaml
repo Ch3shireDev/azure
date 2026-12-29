@@ -31,11 +31,11 @@ questions:
         why: |-
           Dapr provides the messaging abstraction, not scaling. With min replicas 1, the app also never scales to zero, which breaks the cost requirement.
     explanation: |-
-      Container Apps scaling is built on **KEDA**:
+      Container Apps scaling is built on **KEDA**[^](https://learn.microsoft.com/azure/container-apps/scale-app):
 
       - **HTTP** and **TCP** rules: concurrent requests/connections; can scale to zero.
       - **Custom** rules (KEDA scalers: Service Bus, Event Hubs, Redis, Kafka...): can scale to zero.
-      - **CPU / memory**: cannot scale to zero.
+      - **CPU / memory**: cannot scale to zero.[^](https://keda.sh/docs/latest/scalers/cpu/)
 
       ```bash
       az containerapp update -n embedder -g rg-ai \
@@ -67,13 +67,13 @@ questions:
         text: Multiple revision mode and traffic weights `v1=90`, `v2=10`
         correct: true
         why: |-
-          In multiple revision mode, several revisions can be active at once, and ingress splits traffic by the weights you assign. That is the native blue/green and canary mechanism.
+          In multiple revision mode, several revisions can be active at once, and ingress splits traffic by the weights you assign.[^](https://learn.microsoft.com/azure/container-apps/traffic-splitting) That is the native blue/green and canary mechanism.
       - id: d
         text: A Dapr service invocation policy routing 10% of calls to v2
         why: |-
           Dapr service invocation handles service-to-service calls, but has no percentage traffic splitting for ingress. External clients would not be affected.
     explanation: |-
-      **Revisions** are immutable snapshots of a container app. A new revision is created by a change in the *revision-scope* section (image, env vars, scaling), not by a change in the *application-scope* section (ingress, secrets).
+      **Revisions** are immutable snapshots of a container app. A new revision is created by a change in the *revision-scope* section (image, env vars, scaling), not by a change in the *application-scope* section (ingress, secrets).[^](https://learn.microsoft.com/azure/container-apps/revisions#change-types)
 
       ```bash
       az containerapp revision set-mode -n rag-api -g rg-ai --mode multiple
@@ -81,7 +81,7 @@ questions:
         --revision-weight rag-api--v1=90 rag-api--v2=10
       ```
 
-      **Labels** (e.g. `blue`, `green`) give a revision a stable URL, independent of its weight, which is handy for testing before you shift traffic.
+      **Labels** (e.g. `blue`, `green`) give a revision a stable URL, independent of its weight, which is handy for testing before you shift traffic.[^](https://learn.microsoft.com/azure/container-apps/revisions#labels)
   - id: aca-secrets
     difficulty: hard
     article: container-apps#defining-and-referencing-secrets
@@ -113,7 +113,7 @@ questions:
         why: |-
           It works technically, but the key is no longer in Key Vault: no central rotation, no audit, and the requirement to use the vault is broken.
     explanation: |-
-      Secrets in Container Apps live at the **application** level and are referenced by containers:
+      Secrets in Container Apps live at the **application** level and are referenced by containers[^](https://learn.microsoft.com/azure/container-apps/manage-secrets):
 
       ```bash
       az containerapp secret set -n rag-api -g rg-ai \
@@ -123,7 +123,7 @@ questions:
         --set-env-vars "OPENAI_API_KEY=secretref:openai-key"
       ```
 
-      Changing a secret does **not** create a new revision. To make running replicas pick up a new value, restart the revision or deploy a new one.
+      Changing a secret does **not** create a new revision.[^](https://learn.microsoft.com/azure/container-apps/manage-secrets) To make running replicas pick up a new value, restart the revision or deploy a new one. The exception is a Key Vault reference without a version: Container Apps fetches a new version within 30 minutes and restarts the active revisions that use it in an environment variable.[^](https://learn.microsoft.com/azure/container-apps/manage-secrets#key-vault-secret-uri-and-secret-rotation)
   - id: aca-environment
     difficulty: easy
     article: container-apps#environments
@@ -149,7 +149,7 @@ questions:
         why: |-
           Container Apps uses **revisions** for versioning, not slots. The environment hosts apps; it is not a staging area.
     explanation: |-
-      Hierarchy: **environment** → **container app** → **revisions** → **replicas**. The environment provides networking (optionally your own VNet), logging, Dapr configuration and workload profiles. Put apps that work together in the same environment, and use separate environments for isolation (for example prod vs dev).
+      Hierarchy: **environment** → **container app** → **revisions** → **replicas**. The environment provides networking (optionally your own VNet), logging, Dapr configuration and workload profiles.[^](https://learn.microsoft.com/azure/container-apps/environment) Put apps that work together in the same environment, and use separate environments for isolation (for example prod vs dev).
   - id: aca-internal-ingress
     difficulty: easy
     article: container-apps#internal-and-external-ingress
@@ -175,7 +175,7 @@ questions:
         why: |-
           A port choice does not change visibility. External ingress on any port is reachable from the internet.
     explanation: |-
-      Container Apps ingress options:
+      Container Apps ingress options[^](https://learn.microsoft.com/azure/container-apps/ingress-overview#external-and-internal-ingress):
 
       - **disabled**: no HTTP entry point (fine for background workers);
       - **internal**: reachable only inside the environment;
@@ -207,7 +207,7 @@ questions:
         why: |-
           `azurewebsites.net` is App Service's domain. A container app never gets a host name there.
     explanation: |-
-      Container apps in one environment can reach each other by name (`http://<app-name>`) or by their internal FQDN. With **Dapr**, you can also use service invocation with retries and mTLS. Keep internal services on internal ingress.
+      Container apps in one environment can reach each other by name (`http://<app-name>`) or by their internal FQDN.[^](https://learn.microsoft.com/azure/container-apps/connect-apps) With **Dapr**, you can also use service invocation with retries and mTLS.[^](https://learn.microsoft.com/azure/container-apps/dapr-overview#building-block-apis) Keep internal services on internal ingress.
   - id: aca-jobs
     difficulty: easy
     article: container-apps#job-types
@@ -233,10 +233,10 @@ questions:
         why: |-
           Revisions version a container app. A revision with no traffic still runs as a service; it does not schedule work.
     explanation: |-
-      Container Apps **jobs** have three trigger types:
+      Container Apps **jobs** have three trigger types[^](https://learn.microsoft.com/azure/container-apps/jobs#job-trigger-types):
 
       - **manual**: started on demand (`az containerapp job start`);
-      - **schedule**: cron expression, in UTC;
+      - **schedule**: cron expression, in UTC;[^](https://learn.microsoft.com/azure/container-apps/jobs#scheduled-jobs)
       - **event**: driven by KEDA scalers, for example one job execution per batch of Service Bus messages.
 
       Apps are for continuously running services; jobs are for finite tasks.
@@ -265,12 +265,12 @@ questions:
         why: |-
           The default is **single** revision mode: once the new revision is ready, it gets 100% of traffic and the previous revision is deactivated.
     explanation: |-
-      Revision modes:
+      Revision modes[^](https://learn.microsoft.com/azure/container-apps/revisions#revision-modes):
 
       - **single** (default): one active revision at a time, automatic cut-over when the new one is healthy;
       - **multiple**: several active revisions, with traffic weights and labels, for blue-green and canary deployments.
 
-      A new revision is created when the template changes (image, environment variables, scale rules...).
+      A new revision is created when the template changes (image, environment variables, scale rules...).[^](https://learn.microsoft.com/azure/container-apps/revisions#change-types)
   - id: aca-logs
     difficulty: easy
     article: container-apps#logs
@@ -298,12 +298,12 @@ questions:
     explanation: |-
       Container Apps logging:
 
-      - **console logs** (stdout/stderr): `az containerapp logs show --follow`, or the `ContainerAppConsoleLogs_CL` table in Log Analytics;
-      - **system logs** (platform events such as image pull failures, probe failures): `--type system`, or `ContainerAppSystemLogs_CL`.
+      - **console logs** (stdout/stderr[^](https://learn.microsoft.com/azure/container-apps/log-monitoring#console-logs)): `az containerapp logs show --follow`, or the `ContainerAppConsoleLogs_CL` table in Log Analytics;
+      - **system logs** (platform events such as image pull failures, probe failures): `--type system`, or `ContainerAppSystemLogs_CL`.[^](https://learn.microsoft.com/azure/container-apps/log-monitoring#system-logs)
 
       Failed image pulls and crash loops show up in the system logs.
 
-      Logs show what the app prints. To look around **inside** a running container, open a shell with `az containerapp exec -n api -g rg`.
+      Logs show what the app prints. To look around **inside** a running container, open a shell with `az containerapp exec -n api -g rg`.[^](https://learn.microsoft.com/azure/container-apps/container-console)
   - id: aca-session-affinity
     difficulty: medium
     article: container-apps#session-affinity
@@ -333,7 +333,7 @@ questions:
       az containerapp ingress sticky-sessions set -n chat-api -g rg-ai --affinity sticky
       ```
 
-      Affinity is best effort: if the replica disappears, for example during scale-in, the client moves to another one and the state in memory is gone. The better design keeps the state in Redis or Cosmos DB. Without affinity, ingress also spreads requests more evenly.
+      Affinity is best effort: if the replica disappears, for example during scale-in, the client moves to another one and the state in memory is gone.[^](https://learn.microsoft.com/azure/container-apps/sticky-sessions) The better design keeps the state in Redis or Cosmos DB. Without affinity, ingress also spreads requests more evenly.[^](https://learn.microsoft.com/azure/container-apps/sticky-sessions)
   - id: aca-secret-update
     difficulty: medium
     article: container-apps#updating-a-secret
@@ -359,9 +359,9 @@ questions:
         why: |-
           Key Vault references are an option for storing secrets, but plain secrets update fine. The problem is that the replicas were not restarted.
     explanation: |-
-      **App-scope** changes (secrets, ingress, registry credentials, Dapr settings, revision mode) do not create a new revision. **Revision-scope** changes (template: image, env vars, scale rules, probes) do.
+      **App-scope** changes (secrets, ingress, registry credentials, Dapr settings, revision mode) do not create a new revision. **Revision-scope** changes (template: image, env vars, scale rules, probes) do.[^](https://learn.microsoft.com/azure/container-apps/revisions#change-types)
 
-      After changing a secret value, restart the active revision (`az containerapp revision restart`) or deploy a new revision so replicas pick it up.
+      After changing a secret value, restart the active revision (`az containerapp revision restart`) or deploy a new revision so replicas pick it up.[^](https://learn.microsoft.com/azure/container-apps/manage-secrets)
   - id: aca-revision-label
     difficulty: medium
     article: container-apps#revision-labels
@@ -387,7 +387,7 @@ questions:
         why: |-
           A label gives a revision a stable URL (`<app>---next.<env domain>`). Move the label to the newest candidate and the testers' URL stays the same.
     explanation: |-
-      Revision **labels** give named, stable URLs to specific revisions in multiple revision mode, and can also be used in traffic rules. Typical flow: deploy a new revision with 0% traffic, attach the `next` label for testing, then shift traffic weights and move labels when promoting.
+      Revision **labels** give named, stable URLs to specific revisions in multiple revision mode, and can also be used in traffic rules.[^](https://learn.microsoft.com/azure/container-apps/revisions#labels)[^](https://learn.microsoft.com/azure/container-apps/traffic-splitting) Typical flow: deploy a new revision with 0% traffic, attach the `next` label for testing, then shift traffic weights and move labels when promoting.
   - id: aca-readiness-probe
     difficulty: medium
     article: container-apps#health-probes
@@ -413,13 +413,13 @@ questions:
         why: |-
           An alert tells you about errors after users see them. It does not prevent them.
     explanation: |-
-      Container Apps supports Kubernetes-style probes:
+      Container Apps supports Kubernetes-style probes[^](https://learn.microsoft.com/azure/container-apps/health-probes):
 
       - **startup**: gives slow starters time before other probes run;
       - **liveness**: restarts a stuck container;
       - **readiness**: removes the replica from traffic until it is ready.
 
-      Probes support HTTP(S) and TCP. Default probes are added for ingress-enabled apps if you do not define your own.
+      Probes support HTTP(S) and TCP. The portal adds default probes for ingress-enabled apps if you do not define your own.[^](https://learn.microsoft.com/azure/container-apps/health-probes#default-configuration)
   - id: aca-dapr-pubsub
     difficulty: medium
     article: container-apps#dapr
@@ -445,7 +445,7 @@ questions:
         why: |-
           Using files to exchange events is fragile and has no delivery guarantees. It is not a messaging abstraction.
     explanation: |-
-      **Dapr** in Container Apps runs as a sidecar and offers building blocks: service invocation, **pub/sub**, state management, bindings, secrets. Components (for example `pubsub.azure.servicebus.topics`) are defined at the environment level and scoped to apps. Apps call `http://localhost:3500/v1.0/publish/<pubsub>/<topic>` or use the Dapr SDK.
+      **Dapr** in Container Apps runs as a sidecar and offers building blocks[^](https://learn.microsoft.com/azure/container-apps/dapr-overview#how-the-microservices-apis-work-with-your-container-app): service invocation, **pub/sub**, state management, bindings, secrets. Components (for example `pubsub.azure.servicebus.topics`) are defined at the environment level and scoped to apps. Apps call `http://localhost:3500/v1.0/publish/<pubsub>/<topic>` or use the Dapr SDK.
   - id: aca-mi-image-pull
     difficulty: medium
     article: container-apps#pulling-images-with-a-managed-identity
@@ -478,7 +478,7 @@ questions:
         --server contosoai.azurecr.io --identity system
       ```
 
-      A **user-assigned** identity is often preferred, because it can be granted AcrPull before the app is created, avoiding a chicken-and-egg problem on the first deployment.
+      A **user-assigned** identity is often preferred,[^](https://learn.microsoft.com/azure/container-apps/managed-identity-image-pull) because it can be granted AcrPull before the app is created, avoiding a chicken-and-egg problem on the first deployment.
   - id: aca-custom-domain
     difficulty: hard
     article: container-apps#custom-domains-and-tls
@@ -498,7 +498,7 @@ questions:
       - id: c
         text: A `CNAME` `api` to a Traffic Manager name, and a `TXT` `asuid.api` with the verification code
         why: |-
-          For a managed certificate, the `CNAME` must point **directly** to the app's generated domain. An intermediate name blocks issuing and renewing the certificate.
+          For a managed certificate, the `CNAME` must point **directly** to the app's generated domain. An intermediate name blocks issuing and renewing the certificate.[^](https://learn.microsoft.com/azure/container-apps/custom-domains-managed-certificates#free-certificate-requirements)
       - id: d
         text: A `TXT` record `asuid.api` with the verification code, because the certificate handles the routing
         why: |-
@@ -509,9 +509,9 @@ questions:
       | Domain | Routing record | Ownership record |
       |---|---|---|
       | subdomain, `api.contoso.com` | `CNAME` to the app's generated domain | `TXT` `asuid.api` |
-      | apex, `contoso.com` | `A` to the environment's IP address | `TXT` `asuid` |
+      | apex, `contoso.com` | `A` to the environment's IP address | `TXT` `asuid`[^](https://learn.microsoft.com/azure/container-apps/custom-domains-managed-certificates#add-a-custom-domain-and-managed-certificate) |
 
-      A managed certificate is free and renews automatically, as long as the app stays publicly reachable and the DNS records stay in place. You can also upload your own certificate.
+      A managed certificate is free and renews automatically, as long as the app stays publicly reachable and the DNS records stay in place.[^](https://learn.microsoft.com/azure/container-apps/custom-domains-managed-certificates#free-certificate-requirements) You can also upload your own certificate.
   - id: aca-app-vs-revision-scope
     difficulty: hard
     article: container-apps#what-creates-a-new-revision
@@ -537,9 +537,9 @@ questions:
         why: |-
           Traffic splitting is app-scope configuration. It moves traffic between existing revisions without creating a new one.
     explanation: |-
-      **Revision-scope** (properties under `properties.template`): container image, commands, environment variables, resources, probes, scale rules, volumes. Changing them creates a new revision.
+      **Revision-scope** (properties under `properties.template`): container image, commands, environment variables, resources, probes, scale rules, volumes.[^](https://learn.microsoft.com/azure/container-apps/revisions#revision-scope-changes) Changing them creates a new revision.
 
-      **App-scope** (`properties.configuration`): secrets, ingress, traffic weights, registries, Dapr, revision mode. Changing them does not create a revision.
+      **App-scope** (`properties.configuration`): secrets, ingress, traffic weights, registries, Dapr, revision mode. Changing them does not create a revision.[^](https://learn.microsoft.com/azure/container-apps/revisions#application-scope-changes)
   - id: aca-event-job
     difficulty: hard
     article: container-apps#event-driven-jobs
@@ -565,7 +565,7 @@ questions:
         why: |-
           Always-on replicas cost money when idle and share resources between ingestions instead of isolating them.
     explanation: |-
-      **Event-driven jobs** combine KEDA scaling with job semantics: the scaler watches an event source (Service Bus, Storage queue, Kafka...) and starts job executions, each with its own replicas that run to completion. Configure `replicaTimeout`, `replicaRetryLimit` and `parallelism` for long tasks.
+      **Event-driven jobs** combine KEDA scaling with job semantics: the scaler watches an event source (Service Bus, Storage queue, Kafka...) and starts job executions, each with its own replicas that run to completion.[^](https://learn.microsoft.com/azure/container-apps/jobs#event-driven-jobs) Configure `replicaTimeout`, `replicaRetryLimit` and `parallelism` for long tasks.
   - id: aca-scaler-identity
     difficulty: hard
     article: container-apps#scale-rules-with-a-managed-identity
@@ -594,7 +594,7 @@ questions:
       Scale rule authentication options in Container Apps:
 
       - a secret holding a connection string (`--scale-rule-auth`);
-      - a **managed identity** (`--scale-rule-identity system` or a user-assigned identity resource ID), for supported scalers including Service Bus.
+      - a **managed identity** (`--scale-rule-identity system` or a user-assigned identity resource ID), for supported scalers including Service Bus.[^](https://learn.microsoft.com/azure/container-apps/scale-app#authentication)[^](https://learn.microsoft.com/azure/container-apps/managed-identity#scale-rules)
 
       The app's own code typically uses the same identity with `DefaultAzureCredential` to receive messages.
   - id: aca-cold-start
@@ -622,4 +622,4 @@ questions:
         why: |-
           Dedicated hardware does not avoid cold starts if replicas still scale to zero, and it adds the cost of the profile.
     explanation: |-
-      Scale to zero saves money but introduces cold starts. For latency-sensitive APIs set **`minReplicas` ≥ 1**. Consumption-plan replicas that are idle are billed at a reduced rate. Also reduce startup time: smaller images, lazy loading, and a readiness probe so traffic only reaches warm replicas.
+      Scale to zero saves money but introduces cold starts. For latency-sensitive APIs set **`minReplicas` ≥ 1**.[^](https://learn.microsoft.com/azure/container-apps/scale-app#scale-definition) Consumption-plan replicas that are idle are billed at a reduced rate.[^](https://learn.microsoft.com/azure/container-apps/billing) Also reduce startup time: smaller images, lazy loading, and a readiness probe so traffic only reaches warm replicas.

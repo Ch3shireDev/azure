@@ -11,72 +11,72 @@ The hierarchy is rigid, and the exam likes to ask at which level something is se
 | Account | Server | Regions, multi-region writes, **default consistency level**, API, capacity mode (provisioned vs serverless), backup |
 | Database | Database | Optionally **shared throughput** (RUs shared by containers) |
 | Container | Table (but schemaless) | **Partition key** (immutable!), dedicated throughput, indexing policy, TTL, unique keys, stored procedures/triggers/UDFs, vector policy |
-| Item | Row | A JSON document; required `id` (unique within a logical partition), plus system fields `_rid`, `_etag`, `_ts`, `_self` |
+| Item | Row | A JSON document; required `id` (unique within a logical partition), plus system fields `_rid`, `_etag`, `_ts`, `_self`[^](https://learn.microsoft.com/azure/cosmos-db/resource-model#properties-of-an-item) |
 
-The account has one endpoint, `https://<account>.documents.azure.com:443/`. An item is identified by the pair **(id, partition key value)**, not by `id` alone. Two items can share the same `id` in different logical partitions, which is the source of many cheerful bugs.
+The account has one endpoint, `https://<account>.documents.azure.com:443/`. An item is identified by the pair **(id, partition key value)**, not by `id` alone. Two items can share the same `id` in different logical partitions[^](https://learn.microsoft.com/azure/cosmos-db/resource-model#properties-of-an-item), which is the source of many cheerful bugs.
 
 **APIs.** One account = one API, chosen at creation and impossible to change.
 
 | API | When | Exam notes |
 |---|---|---|
-| **NoSQL** (formerly SQL/Core) | New apps, the default choice | The only one with full support for new features (change feed processor, vector search, integrated cache). SQL-style queries over JSON. |
+| **NoSQL** (formerly SQL/Core) | New apps, the default choice | The only one with full support for new features (change feed processor, vector search, integrated cache).[^](https://learn.microsoft.com/azure/cosmos-db/overview#azure-cosmos-db-vs-azure-documentdb) SQL-style queries over JSON. |
 | MongoDB | Migrating an existing Mongo app | Mongo wire protocol, existing drivers work |
 | Apache Cassandra | Migrating from Cassandra | CQL |
 | Apache Gremlin | Graphs | Gremlin traversals |
 | Table | Migrating from Azure Table Storage | Better SLA and global distribution than Table Storage |
-| PostgreSQL | Relational, distributed (Citus) | Formally under the Cosmos brand, in practice a separate product |
+| PostgreSQL | Relational, distributed (Citus) | On a retirement path, not recommended for new projects[^](https://learn.microsoft.com/azure/cosmos-db/postgresql/introduction) |
 
 Exam rule: "a new application" or "the most features" → NoSQL. "No code changes, we have an app on X" → the API compatible with X.
 
 ## Partition keys and partitions
 
-The partition key is a document field (e.g. `/userId`) that Cosmos uses to slice the data. You choose it when creating the container and **you cannot change it later**: changing it means a new container and a data migration. It is the one decision in Cosmos that no slider in the portal can fix.
+The partition key is a document field (e.g. `/userId`) that Cosmos uses to slice the data. You choose it when creating the container and **you cannot change it later**: changing it means a new container and a data migration.[^](https://learn.microsoft.com/azure/cosmos-db/partitioning#choose-a-partition-key) It is the one decision in Cosmos that no slider in the portal can fix.
 
-- **Logical partition** = all items with the same partition key value. Limit: **20 GB** per logical partition. Transactions (stored procedures, transactional batch) only work within one logical partition.
-- **Physical partition** = what Cosmos actually keeps on machines. Up to **50 GB** of data and **10,000 RU/s** per physical partition. One physical partition holds many logical ones. Cosmos manages them; you have no influence beyond choosing a good key.
-- RU/s are split evenly across physical partitions. A container with 30,000 RU/s and 3 physical partitions gives each 10,000. If one gets all the traffic, you have a **hot partition**: 429s while 20,000 RU/s are formally unused.
+- **Logical partition** = all items with the same partition key value. Limit: **20 GB** per logical partition.[^](https://learn.microsoft.com/azure/cosmos-db/partitioning#logical-partitions) Transactions (stored procedures, transactional batch) only work within one logical partition.[^](https://learn.microsoft.com/azure/cosmos-db/stored-procedures-triggers-udfs#scope-of-a-transaction)
+- **Physical partition** = what Cosmos actually keeps on machines. Up to **50 GB** of data and **10,000 RU/s** per physical partition.[^](https://learn.microsoft.com/azure/cosmos-db/partitioning#physical-partitions) One physical partition holds many logical ones. Cosmos manages them; you have no influence beyond choosing a good key.
+- RU/s are split evenly across physical partitions.[^](https://learn.microsoft.com/azure/cosmos-db/partitioning#physical-partitions) A container with 30,000 RU/s and 3 physical partitions gives each 10,000. If one gets all the traffic, you have a **hot partition**: 429s while 20,000 RU/s are formally unused.
 
 A good partition key:
 
 1. Has **high cardinality** (many distinct values): `userId`, `deviceId`, `orderId`.
 2. **Spreads** writes and storage evenly.
-3. **Appears in the filter of the most frequent queries**, so they are single-partition.
+3. **Appears in the filter of the most frequent queries**, so they are single-partition[^](https://learn.microsoft.com/azure/cosmos-db/partitioning#choose-a-partition-key).
 
-Bad keys the exam offers as distractors: `country` (few values, one country eats all the traffic), `isActive` (two values, congratulations), `createdDate` in a write-heavy workload (all of today's writes land in one partition).
+Bad keys[^](https://learn.microsoft.com/azure/cosmos-db/partitioning#using-low-cardinality-fields) the exam offers as distractors: `country` (few values, one country eats all the traffic), `isActive` (two values, congratulations), `createdDate` in a write-heavy workload (all of today's writes land in one partition).
 
-A **synthetic key** concatenates fields (`tenantId-userId`) or appends a random suffix when no single field is good enough. **Hierarchical partition keys** (up to 3 levels, e.g. `/tenantId` → `/userId` → `/sessionId`) get around the 20 GB limit for large tenants and allow queries targeted by a key prefix.
+A **synthetic key** concatenates fields (`tenantId-userId`) or appends a random suffix when no single field is good enough.[^](https://learn.microsoft.com/azure/cosmos-db/synthetic-partition-keys) **Hierarchical partition keys** (up to 3 levels, e.g. `/tenantId` → `/userId` → `/sessionId`) get around the 20 GB limit for large tenants and allow queries targeted by a key prefix.[^](https://learn.microsoft.com/azure/cosmos-db/hierarchical-partition-keys)
 
-Special case: a small, read-heavy container. Partitioning by `id` is fine there, because point reads hit one partition anyway.
+Special case: a small, read-heavy container. Partitioning by `id` is fine there, because point reads hit one partition anyway.[^](https://learn.microsoft.com/azure/cosmos-db/partitioning#using-id-as-the-partition-key-for-general-purpose-workloads)
 
 ## Request units and billing models
 
-The RU (Request Unit) is Cosmos currency: the normalized CPU, IO and memory cost of one operation. Reference point: **a point read of a 1 KB item by `id` + partition key = 1 RU**. Writing 1 KB costs about 5 RUs, and a query costs as much as it churns through. Every response reports the cost in the `x-ms-request-charge` header.
+The RU (Request Unit) is Cosmos currency: the normalized CPU, IO and memory cost of one operation. Reference point: **a point read of a 1 KB item by `id` + partition key = 1 RU**.[^](https://learn.microsoft.com/azure/cosmos-db/optimize-cost-reads-writes#point-reads) Writing 1 KB costs about 5 RUs[^](https://learn.microsoft.com/azure/cosmos-db/optimize-cost-reads-writes#optimize-writes), and a query costs as much as it churns through. Every response reports the cost in the `x-ms-request-charge` header.[^](https://learn.microsoft.com/azure/cosmos-db/optimize-cost-reads-writes#measure-the-ru-charge-of-a-request)
 
-What raises the cost: bigger items, more indexed fields (on writes), cross-partition queries, no index on the filter, stronger consistency (Strong and Bounded Staleness reads cost **2× RUs**, because they read from two replicas).
+What raises the cost: bigger items, more indexed fields (on writes), cross-partition queries, no index on the filter, stronger consistency (Strong and Bounded Staleness reads cost **2× RUs**, because they read from two replicas).[^](https://learn.microsoft.com/azure/cosmos-db/consistency-levels#consistency-levels-and-throughput)
 
-When you exceed your allocation, you get **HTTP 429 Too Many Requests** with an `x-ms-retry-after-ms` header. The SDK retries on its own (9 times by default), so you only see 429s in your code when things are really bad.
+When you exceed your allocation, you get **HTTP 429 Too Many Requests** with an `x-ms-retry-after-ms` header. The SDK retries on its own (typically up to nine times[^](https://learn.microsoft.com/azure/cosmos-db/troubleshoot-request-rate-too-large#request-rate-is-large)), so you only see 429s in your code when things are really bad.
 
 | Mode | How it works | You pay for | Exam use |
 |---|---|---|---|
-| **Provisioned (manual)** | Fixed RU/s, minimum 400 RU/s per container | Reserved RU/s every hour, used or not | Predictable, steady traffic |
-| **Autoscale** | You set a maximum (Tmax); it scales from **10% of Tmax to Tmax** | The highest RU/s reached in each hour (about 1.5× the manual rate per RU) | Variable, spiky traffic; production you don't want to babysit |
-| **Serverless** | No allocation, pay per RU consumed | RUs actually consumed + storage | Dev/test, small and sporadic traffic, prototypes. Single region, no throughput SLA |
+| **Provisioned (manual)** | Fixed RU/s, minimum 400 RU/s per container[^](https://learn.microsoft.com/azure/cosmos-db/concepts-limits#minimum-throughput-limits) | Reserved RU/s every hour, used or not | Predictable, steady traffic |
+| **Autoscale** | You set a maximum (Tmax); it scales from **10% of Tmax to Tmax**[^](https://learn.microsoft.com/azure/cosmos-db/provision-throughput-autoscale#how-autoscale-throughput-works) | The highest RU/s reached in each hour (about 1.5× the manual rate per RU) | Variable, spiky traffic; production you don't want to babysit |
+| **Serverless** | No allocation, pay per RU consumed | RUs actually consumed + storage | Dev/test, small and sporadic traffic, prototypes. Single region[^](https://learn.microsoft.com/azure/cosmos-db/serverless#use-serverless-resources) |
 
-You set provisioned throughput on a **container** (dedicated, guaranteed) or on a **database** (shared: containers share a pool and fight over it like siblings over a remote). Serverless is chosen at the **account** level, not per container. Free tier: the first 1,000 RU/s and 25 GB free, one account per subscription.
+You set provisioned throughput on a **container** (dedicated, guaranteed) or on a **database** (shared: containers share a pool and fight over it like siblings over a remote).[^](https://learn.microsoft.com/azure/cosmos-db/set-throughput) Serverless is chosen at the **account** level, not per container. Free tier: the first 1,000 RU/s and 25 GB free, one account per subscription.[^](https://learn.microsoft.com/azure/cosmos-db/free-tier)
 
 ## Consistency levels
 
-Consistency is a trade-off: the stronger the guarantee, the higher the latency, the read cost and the lower the availability. You set the default level on the **account**, and the default is **Session**. A client (SDK) or a single request can only **weaken** it, never strengthen it.
+Consistency is a trade-off: the stronger the guarantee, the higher the latency, the read cost and the lower the availability. You set the default level on the **account**, and the default is **Session**. With the classic `ConsistencyLevel` setting, a client (SDK) or a single request can only **weaken** it[^](https://learn.microsoft.com/azure/cosmos-db/how-to-manage-consistency#override-the-default-consistency-level). The exam expects that rule. (A newer option in the .NET and Java SDKs, `ReadConsistencyStrategy`, can also request stronger reads, but it is in preview[^](https://learn.microsoft.com/azure/cosmos-db/how-to-manage-consistency#use-read-consistency-strategy).)
 
 Order from strongest to weakest, to learn by heart: **Strong → Bounded Staleness → Session → Consistent Prefix → Eventual**.
 
 | Level | Guarantee in one sentence | Example the exam likes | Read cost |
 |---|---|---|---|
-| **Strong** | A read always sees the latest committed write (linearizability). | A bank balance, stock levels when selling the last item. **Not available with multi-region writes.** | 2× RU |
-| **Bounded Staleness** | A read may lag by at most **K versions or T time** (whichever comes first); order is preserved. | A global app that accepts lag but needs a hard upper bound: a leaderboard, quotes delayed by at most 5 seconds. | 2× RU |
-| **Session** | Within one session (session token): read-your-own-writes, monotonic reads, monotonic writes. Others see it later. | A shopping cart, a user profile: I must see my change immediately; the rest of the world does not care. **The default, most often the right answer.** | 1× RU |
-| **Consistent Prefix** | You may see stale data, but never writes out of order (A, B, C, never A, C). | A social feed or chat: a comment never appears before the post it replies to. | 1× RU |
-| **Eventual** | No ordering guarantee; it converges eventually. Cheapest and fastest. | Like counters, view counts, product reviews, where nobody cares whether it says 1023 or 1027. | 1× RU |
+| **Strong** | A read always sees the latest committed write (linearizability). | A bank balance, stock levels when selling the last item. **Not available with multi-region writes.**[^](https://learn.microsoft.com/azure/cosmos-db/multi-region-writes#best-practices-for-multi-region-writes) | 2× RU |
+| **Bounded Staleness** | A read may lag by at most **K versions or T time** (whichever comes first); order is preserved.[^](https://learn.microsoft.com/azure/cosmos-db/consistency-levels#bounded-staleness-consistency) | A global app that accepts lag but needs a hard upper bound: a leaderboard, quotes delayed by at most 5 seconds. | 2× RU |
+| **Session** | Within one session (session token): read-your-own-writes, monotonic reads, monotonic writes. Others see it later.[^](https://learn.microsoft.com/azure/cosmos-db/consistency-levels#session-consistency) | A shopping cart, a user profile: I must see my change immediately; the rest of the world does not care. **The default, most often the right answer.** | 1× RU |
+| **Consistent Prefix** | You may see stale data, but never writes out of order (A, B, C, never A, C).[^](https://learn.microsoft.com/azure/cosmos-db/consistency-levels#consistent-prefix-consistency) | A social feed or chat: a comment never appears before the post it replies to. | 1× RU |
+| **Eventual** | No ordering guarantee; it converges eventually. Cheapest and fastest.[^](https://learn.microsoft.com/azure/cosmos-db/consistency-levels#eventual-consistency) | Like counters, view counts, product reviews, where nobody cares whether it says 1023 or 1027. | 1× RU |
 
 How to solve scenario questions:
 
@@ -85,13 +85,13 @@ How to solve scenario questions:
 3. "The user must see their own changes" → Session.
 4. "Order matters, freshness doesn't" → Consistent Prefix.
 5. "Lowest cost / highest throughput, order irrelevant" → Eventual.
-6. "Make one query stronger than the default" → impossible; change the account default.
+6. "Make one query stronger than the default" → change the account default; `ConsistencyLevel` on a request only weakens it.
 
-Session only works when the client passes the session token. A single `CosmosClient` (singleton) does it automatically. If you create a new client per request across app instances, read-your-own-writes falls apart and Session behaves like Eventual.
+Session only works when the client passes the session token. A single `CosmosClient` (singleton) does it automatically.[^](https://learn.microsoft.com/azure/cosmos-db/how-to-manage-consistency#utilize-session-tokens) If you create a new client per request across app instances, read-your-own-writes falls apart and Session behaves like Eventual.
 
 ## Indexing policy and query cost
 
-By default Cosmos indexes **everything** (`/*`, range index, `consistent` mode). Convenient for queries, expensive for writes: every indexed field adds to the write RU cost. The optimization for write-heavy workloads is to exclude fields you never filter on.
+By default Cosmos indexes **everything** (`/*`, range index, `consistent` mode). Convenient for queries, expensive for writes: every indexed field adds to the write RU cost.[^](https://learn.microsoft.com/azure/cosmos-db/index-policy#including-and-excluding-property-paths) The optimization for write-heavy workloads is to exclude fields you never filter on.
 
 ```json
 {
@@ -104,33 +104,33 @@ By default Cosmos indexes **everything** (`/*`, range index, `consistent` mode).
 }
 ```
 
-- **Modes:** `consistent` (index updated synchronously with the write) or `none` (no index; only sensible as a pure key-value store or during a bulk import). `lazy` is deprecated; don't pick it.
-- **`/?`** means the scalar value at the path; **`/*`** means everything under it. A more specific path wins over a more general one.
+- **Modes:** `consistent` (index updated synchronously with the write) or `none` (no index; only sensible as a pure key-value store or during a bulk import). `lazy` can return incomplete query results; don't pick it.[^](https://learn.microsoft.com/azure/cosmos-db/index-policy#indexing-mode)
+- **`/?`** means the scalar value at the path; **`/*`** means everything under it. A more specific path wins over a more general one.[^](https://learn.microsoft.com/azure/cosmos-db/index-policy#includeexclude-precedence)
 - **Index kinds:** range (the default: equality, ranges, `ORDER BY`), spatial (GeoJSON), **composite** (required for `ORDER BY` on several fields, speeds up filter + sort), vector (see below).
-- `ORDER BY c.a, c.b` without a composite index on `(a, b)` simply fails. The order and direction in the query must match the index (or be exactly reversed).
-- Changing the indexing policy starts an **index transformation** in the background, without downtime, but it consumes RUs.
+- `ORDER BY c.a, c.b` without a composite index on `(a, b)` simply fails. The order and direction in the query must match the index (or be exactly reversed).[^](https://learn.microsoft.com/azure/cosmos-db/index-policy#order-by-queries-on-multiple-properties)
+- Changing the indexing policy starts an **index transformation** in the background, without downtime, but it consumes RUs.[^](https://learn.microsoft.com/azure/cosmos-db/index-policy#modifying-the-indexing-policy)
 
 **Queries.** SQL dialect over JSON: `SELECT c.id, c.total FROM c WHERE c.userId = @u`. `FROM c` is the container alias; there are no JOINs across containers (`JOIN` is only a self-join within a document, over arrays).
 
 | Operation | Cost | Comment |
 |---|---|---|
 | **Point read** (`read_item(id, partition_key)`) | ~1 RU / KB | The cheapest operation in Cosmos. If you know the id and the key, don't write a query. |
-| **Single-partition query** (filter on the partition key) | low | Hits one physical partition. |
-| **Cross-partition query** (no partition key in the filter) | high, grows with the number of physical partitions | Fans out to all partitions, each adds its cost. In Python it needs `enable_cross_partition_query=True`. |
+| **Single-partition query** (filter on the partition key) | low | Hits one physical partition.[^](https://learn.microsoft.com/azure/cosmos-db/how-to-query-container#in-partition-query) |
+| **Cross-partition query** (no partition key in the filter) | high, grows with the number of physical partitions | Fans out to all partitions, each adds its cost.[^](https://learn.microsoft.com/azure/cosmos-db/how-to-query-container#cross-partition-query) In Python it needs `enable_cross_partition_query=True`. |
 
 Queries return results in pages with a **continuation token**. A result exceeding the page size or time limit is not an error, just another page.
 
 ## Change feed and the lease container
 
-The change feed is a durable, ordered log of changes in a container: every insert and update appears as the current version of the item. It is always on; there is nothing to configure. Typical uses: event-driven processing, syncing to another store (search, cache, a second container with a different partition key), materialized views, and in AI-200 terms **recomputing embeddings when a document changes**.
+The change feed is a durable, ordered log of changes in a container: every insert and update appears as the current version of the item. It is always on; there is nothing to configure.[^](https://learn.microsoft.com/azure/cosmos-db/change-feed#features-of-change-feed) Typical uses: event-driven processing, syncing to another store (search, cache, a second container with a different partition key), materialized views, and in AI-200 terms **recomputing embeddings when a document changes**.
 
 Facts most people trip over:
 
-- The default mode (**latest version**) **does not show deletes** and only shows the latest version of an item (intermediate changes may be merged). Want to catch deletions? Use a **soft delete**: set an `isDeleted: true` flag and a `ttl`; the processor sees an update, and TTL cleans up later. The alternative is **all versions and deletes** mode, which requires continuous backup.
-- Order is guaranteed **only within a partition key**, not globally across the container.
-- The change feed is "at least once". Your handler must be idempotent, because after a failure you will get some changes again.
+- The default mode (**latest version**) **does not show deletes** and only shows the latest version of an item (intermediate changes may be merged).[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-modes#latest-version-change-feed-mode) Want to catch deletions? Use a **soft delete**: set an `isDeleted: true` flag and a `ttl`; the processor sees an update, and TTL cleans up later. The alternative is **all versions and deletes** mode, which requires continuous backup and is still in preview for the processor.[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-modes#work-with-the-change-feed)[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-processor#implement-the-change-feed-processor)
+- Order is guaranteed **only within a partition key**, not globally across the container[^](https://learn.microsoft.com/azure/cosmos-db/change-feed#sort-order-of-items-in-change-feed).
+- The change feed processor is "at least once".[^](https://learn.microsoft.com/azure/cosmos-db/change-feed#features-of-change-feed) Your handler must be idempotent, because after a failure you will get some changes again.
 
-Ways to read the change feed:
+Ways to read the change feed[^](https://learn.microsoft.com/azure/cosmos-db/read-change-feed):
 
 | Method | Model | When |
 |---|---|---|
@@ -138,11 +138,11 @@ Ways to read the change feed:
 | **Change feed processor** (.NET/Java SDK) | push, scalable | Your own hosted process (e.g. a worker on AKS/Container Apps) with automatic partition balancing across instances. |
 | **Pull model** (`query_items_change_feed` in Python, `GetChangeFeedIterator` in .NET) | pull, manual | Full control over pace and checkpoints, which you store yourself (continuation token). |
 
-The **change feed processor has four parts**, and the exam asks about exactly these:
+The **change feed processor has four parts**, and the exam asks about exactly these[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-processor#components-of-the-change-feed-processor):
 
 1. **Monitored container**: the container whose changes you read.
-2. **Lease container**: a separate container for "bookmarks". It holds one lease per partition range and the checkpoint reached. Its **partition key must be `/id`**. It can be shared by several processors if they have different names.
-3. **Compute instance (host)**: an app instance with a unique name (`WithInstanceName`). Run three instances with the same processor name and lease container, and they split the leases and the load automatically.
+2. **Lease container**: a separate container for "bookmarks". It holds one lease per partition range and the checkpoint reached. Its **partition key must be `/id`** for Azure Functions[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-functions#requirements). Newer versions of the processor library also accept `/partitionKey`[^](https://learn.microsoft.com/azure/cosmos-db/sdk-dotnet-change-feed-v2), but `/id` works everywhere, so use it. It can be shared by several processors if they have different names.
+3. **Compute instance (host)**: an app instance with a unique name (`WithInstanceName`). Run three instances with the same processor name and lease container, and they split the leases and the load automatically.[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-processor#deployment-unit)
 4. **Delegate**: your code that receives a batch of changes.
 
 ```csharp
@@ -161,14 +161,14 @@ await processor.StartAsync();
 Scenario rules:
 
 - **Two independent consumers** of the same change feed (e.g. one updates a cache, the other embeddings) → different `processorName` values (or separate lease containers). The same name means they share the work, so each sees only part of the changes.
-- **Scaling** → more instances with the same processor name. The useful maximum parallelism = the number of leases (partition ranges).
-- **Start from the beginning of history** → `WithStartTime` or start from beginning; it only works on the first run, while the lease container is empty. After that the stored checkpoint always wins.
-- **Monitoring the backlog** → the **change feed estimator** (shows how many changes are waiting).
-- An exception in the delegate → the checkpoint does not advance, and the same batch arrives again.
+- **Scaling** → more instances with the same processor name. The useful maximum parallelism = the number of leases (partition ranges).[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-processor#deployment-unit)
+- **Start from the beginning of history** → `WithStartTime` or start from beginning; it only works on the first run, while the lease container is empty. After that the stored checkpoint always wins.[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-processor#starting-time)
+- **Monitoring the backlog** → the **change feed estimator** (shows how many changes are waiting).[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-processor#error-handling)
+- An exception in the delegate → the checkpoint does not advance, and the same batch arrives again.[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-processor#error-handling)
 
 ## TTL, stored procedures, triggers and UDFs
 
-**TTL (time to live)** automatically deletes items a given number of seconds after their last modification (`_ts`). Deletion runs in the background on spare RUs, so you don't pay for it separately.
+**TTL (time to live)** automatically deletes items a given number of seconds after their last modification (`_ts`). With provisioned throughput, deletion runs in the background on leftover RUs.[^](https://learn.microsoft.com/azure/cosmos-db/time-to-live)
 
 | `DefaultTimeToLive` on the container | `ttl` on the item | Effect |
 |---|---|---|
@@ -179,17 +179,17 @@ Scenario rules:
 | `86400` | `-1` | The item lives forever (the item overrides the container). |
 | `86400` | `60` | The item disappears after a minute. |
 
-Remember the pair: the container must have TTL set (even to `-1`) for per-item TTL to work at all.
+Remember the pair: the container must have TTL set (even to `-1`) for per-item TTL to work at all.[^](https://learn.microsoft.com/azure/cosmos-db/time-to-live#examples)
 
 **Server-side logic** is written in **JavaScript** and lives in the container.
 
-- **Stored procedure**: an ACID transaction, but **only within one logical partition** (you pass the partition key value when calling it). It has an execution time limit, so long operations must be able to return their state and be called again. Today it is often replaced by the SDK's **transactional batch**.
-- **Pre-trigger / post-trigger**: run before or after an operation, but **do not fire automatically**. You must name them explicitly in the request options (`pre_trigger_include` in Python). Yes, a "trigger" that does not trigger by itself. Microsoft naming at its finest.
-- **UDF (user-defined function)**: a read-only function called in a query (`SELECT udf.tax(c.total) FROM c`). It does not use the index, so it is expensive in `WHERE`.
+- **Stored procedure**: an ACID transaction, but **only within one logical partition** (you pass the partition key value when calling it).[^](https://learn.microsoft.com/azure/cosmos-db/stored-procedures-triggers-udfs#scope-of-a-transaction) It has an execution time limit (5 seconds), so long operations must be able to return their state and be called again.[^](https://learn.microsoft.com/azure/cosmos-db/stored-procedures-triggers-udfs#bounded-execution) Today it is often replaced by the SDK's **transactional batch**.
+- **Pre-trigger / post-trigger**: run before or after an operation, but **do not fire automatically**.[^](https://learn.microsoft.com/azure/cosmos-db/stored-procedures-triggers-udfs#post-triggers) You must name them explicitly in the request options (`pre_trigger_include` in Python). Yes, a "trigger" that does not trigger by itself. Microsoft naming at its finest.
+- **UDF (user-defined function)**: a read-only function called in a query (`SELECT udf.tax(c.total) FROM c`). Every call costs compute, so it is expensive in `WHERE`.[^](https://learn.microsoft.com/azure/cosmos-db/stored-procedures-triggers-udfs#stored-procedures-triggers-and-user-defined-functions)
 
 ## Python SDK (azure-cosmos)
 
-Packages: `pip install azure-cosmos azure-identity`. The client hierarchy mirrors the resource model: `CosmosClient` → `DatabaseProxy` → `ContainerProxy`. The client must be a **singleton** for the whole app (connection pool, metadata cache, session token).
+Packages: `pip install azure-cosmos azure-identity`. The client hierarchy mirrors the resource model: `CosmosClient` → `DatabaseProxy` → `ContainerProxy`. The client must be a **singleton** for the whole app[^](https://learn.microsoft.com/azure/cosmos-db/conceptual-resilient-sdk-applications#connectivity-modes) (connection pool, metadata cache, session token).
 
 ```python
 from azure.cosmos import CosmosClient, PartitionKey, exceptions
@@ -227,9 +227,9 @@ for change in container.query_items_change_feed(start_time="Beginning"):
     print(change["id"])
 ```
 
-Other methods worth knowing: `create_item` (409 Conflict if the item exists), `replace_item` (404 if it doesn't), `patch_item` (partial update without sending the whole document), `delete_item`, `execute_item_batch` (transactional batch within one logical partition). Optimistic concurrency: pass `etag=item["_etag"]` with `match_condition=MatchConditions.IfNotModified`; on a collision you get **412 Precondition Failed**. Catch errors as `exceptions.CosmosHttpResponseError` and check `status_code`.
+Other methods worth knowing: `create_item` (409 Conflict if the item exists), `replace_item` (404 if it doesn't), `patch_item` (partial update without sending the whole document), `delete_item`, `execute_item_batch` (transactional batch within one logical partition). Optimistic concurrency: pass `etag=item["_etag"]` with `match_condition=MatchConditions.IfNotModified`; on a collision you get **412 Precondition Failed**.[^](https://learn.microsoft.com/azure/cosmos-db/database-transactions-optimistic-concurrency#implement-optimistic-concurrency-control-using-etag-and-http-headers) Catch errors as `exceptions.CosmosHttpResponseError` and check `status_code`.
 
-**Entra ID authentication (`DefaultAzureCredential`)** has a catch the exam loves. Data access goes through **Cosmos data-plane RBAC**, separate from regular Azure RBAC. The Contributor role on the account does not let you read items. You need a built-in role like **Cosmos DB Built-in Data Contributor** (or Data Reader), assigned with `az cosmosdb sql role assignment create`, not the regular `az role assignment create`. Also, with an Entra token **you cannot create databases or containers through the SDK**: resource operations (control plane) go through Bicep, ARM, the CLI or the portal. Keys (primary/secondary, plus read-only) keep working until you set `disableLocalAuth: true`.
+**Entra ID authentication (`DefaultAzureCredential`)** has a catch the exam loves. Data access goes through **Cosmos data-plane RBAC**, separate from regular Azure RBAC. The Contributor role on the account does not let you read items. You need a built-in role like **Cosmos DB Built-in Data Contributor** (or Data Reader), assigned with `az cosmosdb sql role assignment create`, not the regular `az role assignment create`[^](https://learn.microsoft.com/azure/cosmos-db/how-to-connect-role-based-access-control#grant-data-plane-role-based-access). Also, with an Entra token **you cannot create databases or containers through the SDK**: resource operations (control plane) go through Bicep, ARM, the CLI or the portal.[^](https://learn.microsoft.com/azure/cosmos-db/troubleshoot-forbidden#nondata-operations-arent-allowed) Keys (primary/secondary, plus read-only) keep working until you set `disableLocalAuth: true`.[^](https://learn.microsoft.com/azure/cosmos-db/how-to-connect-role-based-access-control#disable-key-based-authentication)
 
 ## Vector search
 
@@ -237,16 +237,16 @@ Vector search is in the official scope: the [AI-200 study guide](https://learn.m
 
 Embeddings are stored as a regular array of numbers in the same document as the data they describe. You don't need a separate vector database, which is the whole marketing point of the feature. Two policies set **when the container is created** make it work:
 
-1. **Vector embedding policy**: path, data type (`float32` by default; also `float16`, `int8`, `uint8`), number of dimensions (default 1536) and distance function.
-2. **Vector index** in the indexing policy, plus **the vector path in `excludedPaths`**; otherwise the range index will index each of the 1,536 numbers, and you will pay for it on every write.
+1. **Vector embedding policy**: path, data type (`float32` by default; also `float16`, `int8`, `uint8`), number of dimensions (default 1536) and distance function.[^](https://learn.microsoft.com/azure/cosmos-db/vector-search#container-vector-policies)
+2. **Vector index** in the indexing policy, plus **the vector path in `excludedPaths`**; otherwise the range index will index each of the 1,536 numbers, and you will pay for it on every write.[^](https://learn.microsoft.com/azure/cosmos-db/how-to-python-vector-index-query#create-a-vector-index-in-the-indexing-policy)
 
 | Index type | Max dimensions | Search | When |
 |---|---|---|---|
-| `flat` | 505 | Brute force, 100% recall | Small datasets, search narrowed by a filter or partition key, accuracy required |
-| `quantizedFlat` | 4096 | Brute force over compressed vectors, recall slightly below 100% | Up to about 50,000 vectors in the search scope |
+| `flat` | 505[^](https://learn.microsoft.com/azure/cosmos-db/vector-search#vector-indexing-policies) | Brute force, 100% recall | Small datasets, search narrowed by a filter or partition key, accuracy required |
+| `quantizedFlat` | 4096 | Brute force over compressed vectors, recall slightly below 100% | Up to about 50,000 vectors in the search scope[^](https://learn.microsoft.com/azure/cosmos-db/vector-search#vector-indexing-policies) |
 | `diskANN` | 4096 | Approximate nearest neighbor, low latency and RU cost | Above 50,000 vectors; the default choice for RAG at scale |
 
-Distance functions: **cosine** (the default, −1 to 1, higher = more similar), **dotproduct**, **euclidean** (0 = identical, lower = more similar). For Azure OpenAI embeddings, pick cosine.
+Distance functions: **cosine** (the default, −1 to 1, higher = more similar), **dotproduct**, **euclidean** (0 = identical, lower = more similar).[^](https://learn.microsoft.com/azure/cosmos-db/vector-search#container-vector-policies) For Azure OpenAI embeddings, pick cosine.
 
 ```python
 vector_policy = {"vectorEmbeddings": [{
@@ -272,11 +272,11 @@ results = container.query_items(
 
 What to remember:
 
-- **`VectorDistance()` in `ORDER BY`**, and **always `TOP N`**. Without `TOP` the query returns far more results than needed and burns RUs.
+- **`VectorDistance()` in `ORDER BY`**, and **always `TOP N`**. Without `TOP` the query returns far more results than needed and burns RUs.[^](https://learn.microsoft.com/azure/cosmos-db/vector-search#perform-vector-search-with-queries-using-vectordistance)
 - Generate the query vector with **the same embedding model** as the documents (e.g. `text-embedding-3-small`). A different model means different dimensions and meaningless distances.
 - Metadata filtering is a regular `WHERE` in the same query (that is the "RAG with metadata filtering" from the exam scope).
-- You **cannot modify** vector policies on an existing container in place; at most you remove and re-add a path. Once enabled on a container, vector search stays.
-- `quantizedFlat` and `diskANN` start working as an index from about 1,000 vectors; below that Cosmos does a full scan anyway.
+- You **cannot modify** vector policies on an existing container in place; at most you remove and re-add a path[^](https://learn.microsoft.com/azure/cosmos-db/vector-search#vector-indexing-policies). Once enabled on a container, vector search cannot be turned off.[^](https://learn.microsoft.com/azure/cosmos-db/vector-search#current-limitations)
+- `quantizedFlat` and `diskANN` start working as an index from about 1,000 vectors; below that Cosmos does a full scan anyway.[^](https://learn.microsoft.com/azure/cosmos-db/vector-search#vector-indexing-policies)
 - Document changes → new embedding → change feed processor. That is the natural link between two topics the exam can combine in one scenario.
 
 Sources: [Vector search in Azure Cosmos DB for NoSQL](https://learn.microsoft.com/azure/cosmos-db/vector-search), [Index and query vectors in Python](https://learn.microsoft.com/azure/cosmos-db/how-to-python-vector-index-query).
@@ -292,10 +292,10 @@ Answer first, then read the answer. I know you'll peek anyway.
 **Bounded Staleness** with T = 10 s. The keyword is a hard upper bound on lag.
 
 **3. The account default is Session. A developer sets `consistency_level="Strong"` in CosmosClient. What happens?**
-It doesn't work: a client can only **weaken** the account default. To get Strong, change the default on the account.
+It doesn't work: with `ConsistencyLevel`, a client can only **weaken** the account default. To get Strong, change the default on the account.
 
-**4. You build a change feed processor that recomputes embeddings. What partition key must the lease container have?**
-**`/id`.** With another key, the processor won't start.
+**4. You build a change feed processor that recomputes embeddings. It runs in Azure Functions. What partition key must the lease container have?**
+**`/id`.** Azure Functions requires it.[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-functions#requirements)
 
 **5. Two teams want to consume the change feed of the same container independently: one updates Redis, the other a vector index. Both use the same lease container and processorName "sync". Each sees only part of the changes. Why, and how do you fix it?**
 The same processor name means the same leases, so the instances split the work like one processor. Give them **different `processorName` values** (or separate lease containers). Then each gets the full stream.
@@ -327,7 +327,7 @@ A **point read**: `read_item(item=id, partition_key=pk)`, about 1 RU per 1 KB. N
 ## Exam traps
 
 1. **The partition key is immutable.** Any answer like "change the partition key in the container settings" is wrong. The only way: a new container and a migration.
-2. **Consistency can only be weakened** at the client or request level. Strengthening = changing the account default.
+2. **Consistency can only be weakened** at the client or request level (the preview `ReadConsistencyStrategy` aside). Strengthening = changing the account default.
 3. **Strong does not work with multi-region writes.** If the scenario has writes in several regions and "Strong" among the answers, it is a distractor.
 4. **Strong and Bounded Staleness cost 2× RU per read.** A question about "the lowest cost while keeping X" usually targets Session.
 5. **Session needs the session token.** A new `CosmosClient` per request breaks the guarantees and performance. Client = singleton.

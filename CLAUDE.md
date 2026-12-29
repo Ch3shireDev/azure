@@ -34,6 +34,8 @@ Base path defaults to `/azure/` (live: https://ch3shiredev.github.io/azure/); ov
 - **Length-bias rule**: the correct answer must not be noticeably longer than the distractors. `src/data/sections.test.ts` enforces: correct/mean-distractor length ≤ 1.3, correct is strictly longest in ≤ 35% of questions (and strictly shortest in ≤ 35%), and correct ids are spread across a–d. Write distractors that are plausible and of similar length.
 - Facts must be verifiable against Microsoft Learn; avoid asserting defaults you are not sure of.
 
+- **Citations**: put `[^](https://...)` right after a claim in `explanation`, `why` or an article (never in `question` or answer `text`; every explanation needs at least one, tested). `src/lib/citations.ts` renders it as a small superscript link and numbers it per block. Cite only a page you opened that supports the claim, and link the section (`#anchor`) when there is one. Tip: Microsoft Learn returns Markdown for `<url>?accept=text/markdown`.
+
 ## Articles (`src/data/articles/`)
 
 - `index.yaml` lists `id`, `title`, `summary`, `sections` (quiz sections the article covers); the body is `<id>.md`. Every quiz section has an article (tested), and questions link to the subsection about their topic. English, Markdown, headings get ids via `rehype-slug`.

@@ -14,7 +14,7 @@
 | Receive-and-delete | alternative receive mode | at-most-once, a crash loses the message |
 | DLQ | sub-queue `<entity>/$DeadLetterQueue` | `MaxDeliveryCount` default **10** |
 | Sessions | `SessionId` groups related messages | **FIFO** + one receiver per session |
-| Duplicate detection | drops repeated `MessageId` | window default 10 min, max 7 days |
+| Duplicate detection | drops repeated `MessageId` | window default 10 min, max 7 days[^](https://learn.microsoft.com/azure/service-bus-messaging/duplicate-detection#duplicate-detection-window-size) |
 | Basic / Standard / Premium | tiers | topics, sessions, transactions, duplicate detection need **Standard+** |
 
 ## Service Bus vs RabbitMQ
@@ -41,7 +41,7 @@ The biggest conceptual shift: in RabbitMQ the **producer** picks an exchange and
 
 ### Queues: competing consumers
 
-A queue delivers each message to **one** receiver. Ten consumer instances on one queue share the load; that is the competing consumers pattern, used for load leveling and scaling out workers.
+A queue delivers each message to **one** receiver.[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-queues-topics-subscriptions#queues) Ten consumer instances on one queue share the load; that is the competing consumers pattern, used for load leveling and scaling out workers.
 
 ```text
 producer ──► [ queue ] ──► consumer 1
@@ -50,7 +50,7 @@ producer ──► [ queue ] ──► consumer 1
 
 ### Topics and subscriptions: publish/subscribe
 
-A topic copies each message to **every subscription** whose filter matches. Each subscription behaves like its own queue, with its own DLQ, lock settings and consumers. Consumers on the **same** subscription compete; different subscriptions each get a copy.
+A topic copies each message to **every subscription** whose filter matches. Each subscription behaves like its own queue, with its own DLQ, lock settings and consumers.[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-queues-topics-subscriptions#topics-and-subscriptions) Consumers on the **same** subscription compete; different subscriptions each get a copy.
 
 ```text
 publisher ──► [ topic ] ──► subscription "billing"  ──► billing service
@@ -62,11 +62,11 @@ Classic trap: one subscription read by three different systems is **not** fan-ou
 
 ### Filters and actions
 
-Each subscription has one or more **rules**. A rule = filter + optional action.
+Each subscription has one or more **rules**. A rule = filter + optional action.[^](https://learn.microsoft.com/azure/service-bus-messaging/topic-filters)
 
 - **SQL filter**: SQL-like condition over system and application properties, e.g. `amount > 10000 AND region = 'EU'`.
-- **Correlation filter**: equality match on properties such as `CorrelationId`, `Subject`, `To`, `ContentType` or application properties. Cheaper to evaluate than SQL, so prefer it when equality is enough.
-- **True filter**: the default rule `$Default` lets everything through. Remove it if you add your own filter, otherwise the subscription still receives everything.
+- **Correlation filter**: equality match on properties such as `CorrelationId`, `Subject`, `To`, `ContentType` or application properties. Cheaper to evaluate than SQL, so prefer it when equality is enough.[^](https://learn.microsoft.com/azure/service-bus-messaging/topic-filters)
+- **True filter**: the default rule `$Default` lets everything through. Remove it if you add your own filter, otherwise the subscription still receives everything.[^](https://learn.microsoft.com/azure/service-bus-messaging/topic-filters)
 - **Action**: a SQL action can modify properties of the copy that lands in that subscription (`SET priority = 'high'`).
 
 Filters never look at the message body. If you want to filter on `amount`, the publisher must put it in `application_properties`.
@@ -83,13 +83,15 @@ Filters never look at the message body. If you want to filter on `amount`, the p
 | Private endpoints, VNet service endpoints | no | no | **yes** |
 | Customer-managed keys, Geo-Replication, JMS 2.0 | no | no | yes |
 
+Sources: Premium and Standard compared[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-premium-messaging), network options by tier[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-ip-filtering#important-points).
+
 Rules of thumb: "needs topics" means Standard at least. "Needs private network access", "large messages" or "predictable performance / isolation" means Premium.
 
 ## Receive modes and settlement
 
 ### Peek-lock
 
-The default and the one you want almost always. Receiving **locks** the message; it stays in the queue until you settle it.
+The default and the one you want almost always. Receiving **locks** the message; it stays in the queue until you settle it.[^](https://learn.microsoft.com/azure/service-bus-messaging/message-transfers-locks-settlement#peeklock)
 
 | Settlement | Effect |
 |---|---|
@@ -99,20 +101,20 @@ The default and the one you want almost always. Receiving **locks** the message;
 | `defer_message` | set aside; fetch later **only by sequence number** |
 | no answer | lock expires, message comes back, `DeliveryCount` +1 |
 
-The lock duration defaults to **1 minute** and can be at most **5 minutes**. Longer processing needs lock renewal (`renew_message_lock` or `AutoLockRenewer` in Python). Because a message can be delivered more than once, handlers must be **idempotent**.
+The lock duration defaults to **1 minute** and can be at most **5 minutes**.[^](https://learn.microsoft.com/azure/service-bus-messaging/message-transfers-locks-settlement#renew-locks) Longer processing needs lock renewal (`renew_message_lock` or `AutoLockRenewer` in Python). Because a message can be delivered more than once, handlers must be **idempotent**.
 
 ### Receive-and-delete
 
-The broker deletes the message when it hands it over. Fastest, simplest, and at-most-once: if the consumer crashes before it finishes, the message is gone. Fits telemetry where losing a sample is fine.
+The broker deletes the message when it hands it over. Fastest, simplest, and at-most-once: if the consumer crashes before it finishes, the message is gone.[^](https://learn.microsoft.com/azure/service-bus-messaging/message-transfers-locks-settlement#receiveanddelete) Fits telemetry where losing a sample is fine.
 
 ## Dead-letter queue
 
-Every queue and subscription has a dead-letter sub-queue that needs no creation:
+Every queue and subscription has a dead-letter sub-queue that needs no creation[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-dead-letter-queues#path-to-the-dead-letter-queue):
 
 - `<queue>/$DeadLetterQueue`
 - `<topic>/Subscriptions/<subscription>/$DeadLetterQueue`
 
-Messages land there when:
+Messages land there when[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-dead-letter-queues#moving-messages-to-the-dlq):
 
 - `DeliveryCount` exceeds `MaxDeliveryCount` (default **10**): reason `MaxDeliveryCountExceeded`,
 - the TTL expires **and** dead-lettering on expiration is enabled: `TTLExpiredException`,
@@ -120,7 +122,7 @@ Messages land there when:
 - filter evaluation fails, if dead-lettering on filter errors is enabled,
 - your code calls `dead_letter_message(reason=..., error_description=...)`.
 
-Nothing processes the DLQ for you and nothing expires it. Monitor it and drain it yourself.
+Nothing processes the DLQ for you and nothing expires it.[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-dead-letter-queues#the-dead-letter-queue) Monitor it and drain it yourself.
 
 ## Message sessions and FIFO
 
@@ -128,10 +130,10 @@ A plain queue is roughly first-in-first-out, but with competing consumers, retri
 
 1. Enable sessions (`requiresSession`) when you **create** the queue or subscription.
 2. Senders set `session_id` (for example the order ID).
-3. A receiver accepts a session and holds a **session lock**: it alone gets that session's messages, in the order they were sent.
+3. A receiver accepts a session and holds a **session lock**: it alone gets that session's messages, in the order they were sent[^](https://learn.microsoft.com/azure/service-bus-messaging/message-sessions#session-features).
 4. Different sessions go to different receivers, so you keep parallelism across orders.
 
-Sessions also carry **session state**, a small blob you can store with the session (`set_state` / `get_state`), useful for workflow progress that must survive a receiver restart.
+Sessions also carry **session state**, a small blob you can store with the session (`set_state` / `get_state`), useful for workflow progress that must survive a receiver restart.[^](https://learn.microsoft.com/azure/service-bus-messaging/message-sessions#message-session-state)
 
 ```python
 sender.send_messages(ServiceBusMessage(body, session_id=order_id))
@@ -146,19 +148,19 @@ with client.get_queue_receiver("orders", session_id=NEXT_AVAILABLE_SESSION) as r
 
 | Feature | What it does | Typical exam scenario |
 |---|---|---|
-| **Scheduled delivery** | `scheduled_enqueue_time_utc`; message is invisible until that time | "send a reminder in 24 hours" |
-| **Deferral** | receiver sets a message aside, retrieves it later by sequence number | "step 3 arrived before step 2, keep it for later" |
-| **TTL** | `time_to_live`; expired messages are dropped or dead-lettered | "stale prices are useless after 5 minutes" |
-| **Duplicate detection** | repeated `MessageId` inside the window is dropped (Standard+) | "the sender retries and may send twice" |
-| **Auto-forwarding** | queue or subscription forwards to another entity in the same namespace | chaining, fan-in, scaling out a topic |
-| **Transactions** | group operations on one entity (or "send via") atomically | "complete the input and send the output, all or nothing" |
-| **Prefetch** | client buffers messages ahead | faster, but prefetched messages are locked and the lock can expire in the buffer |
+| **Scheduled delivery** | `scheduled_enqueue_time_utc`; message is invisible until that time[^](https://learn.microsoft.com/azure/service-bus-messaging/message-sequencing#scheduled-messages) | "send a reminder in 24 hours" |
+| **Deferral** | receiver sets a message aside, retrieves it later by sequence number[^](https://learn.microsoft.com/azure/service-bus-messaging/message-deferral) | "step 3 arrived before step 2, keep it for later" |
+| **TTL** | `time_to_live`; expired messages are dropped or dead-lettered[^](https://learn.microsoft.com/azure/service-bus-messaging/message-expiration) | "stale prices are useless after 5 minutes" |
+| **Duplicate detection** | repeated `MessageId` inside the window is dropped (Standard+)[^](https://learn.microsoft.com/azure/service-bus-messaging/duplicate-detection) | "the sender retries and may send twice" |
+| **Auto-forwarding** | queue or subscription forwards to another entity in the same namespace[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-auto-forwarding) | chaining, fan-in, scaling out a topic |
+| **Transactions** | group operations on one entity (or "send via") atomically[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-transactions) | "complete the input and send the output, all or nothing" |
+| **Prefetch** | client buffers messages ahead | faster, but prefetched messages are locked and the lock can expire in the buffer[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-prefetch#why-is-prefetch-not-the-default-option) |
 
 Remember what each one is **not**: scheduling delays a message but does not order it; deferral postpones one message but does not order a stream; the DLQ stores failures but does not retry them.
 
 ## Message routing patterns
 
-Service Bus documents four request/reply and routing patterns, built on the properties `MessageId`, `CorrelationId`, `ReplyTo`, `SessionId` and `ReplyToSessionId`. These four names show up verbatim in exam answers.
+Service Bus documents four request/reply and routing patterns[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-messages-payloads#message-routing-and-correlation), built on the properties `MessageId`, `CorrelationId`, `ReplyTo`, `SessionId` and `ReplyToSessionId`. These four names show up verbatim in exam answers.
 
 | Pattern | Entity | Who receives | Key properties |
 |---|---|---|---|
@@ -199,9 +201,9 @@ reply = ServiceBusMessage("done", session_id=request_msg.reply_to_session_id)
 ## Security and networking
 
 - Prefer **Microsoft Entra ID** with a **managed identity** over SAS connection strings.
-- Data-plane RBAC roles: **Azure Service Bus Data Sender**, **Data Receiver**, **Data Owner**. Scope them as narrowly as you can (namespace, queue, topic or subscription).
+- Data-plane RBAC roles: **Azure Service Bus Data Sender**, **Data Receiver**, **Data Owner**. Scope them as narrowly as you can (namespace, queue, topic or subscription).[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-managed-service-identity#assign-a-service-bus-role-to-the-managed-identity)
 - In Python: `ServiceBusClient("<ns>.servicebus.windows.net", DefaultAzureCredential())`.
-- Private endpoints and VNet service endpoints require **Premium**. **IP firewall rules** also work on Standard, but they only filter public IPv4 addresses.
+- Private endpoints and VNet service endpoints require **Premium**. **IP firewall rules** also work on Standard, but they only filter public IPv4 addresses.[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-ip-filtering)
 
 ## Python SDK cheat sheet
 
@@ -264,7 +266,7 @@ processor.ProcessErrorAsync += args => { Log(args.Exception); return Task.Comple
 await processor.StartProcessingAsync();
 ```
 
-Both handlers are mandatory. By default the processor completes a message by itself when the handler returns without an exception (`AutoCompleteMessages`). For queues with sessions there is `ServiceBusSessionProcessor`.
+Both handlers are mandatory.[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-dotnet-get-started-with-queues) By default the processor completes a message by itself when the handler returns without an exception (`AutoCompleteMessages`). For queues with sessions there is `ServiceBusSessionProcessor`.
 
 ## Exam questions walked through
 

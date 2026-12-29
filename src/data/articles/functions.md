@@ -25,24 +25,26 @@
 | VNet integration | **yes** | yes | yes | yes | **no** |
 | Cold start | reduced, avoidable with **always-ready** instances | none (prewarmed) | none (always running) | when scaled to zero | yes |
 | Default / max timeout | 30 min / unbounded | 30 min / unbounded | 30 min / unbounded (needs Always On) | 30 min / unbounded | **5 min / 10 min** |
-| Max instances | 1000 (per function group) | 100 Windows, 20–100 Linux | 10–30 (100 in ASE) | depends on config | 200 Windows, 100 Linux |
+| Max instances | 1000 (per function group) | 100 Windows, 20–100 Linux | 10–30 (100 in ASE) | 300–1000 | 200 Windows, 100 Linux |
 | OS | **Linux only** | Windows, Linux | Windows, Linux | Linux containers | Windows, Linux |
 | Billing | per execution (+ baseline for always-ready) | per core-second of running instances | App Service plan price | Container Apps price | per execution |
 
+Sources: timeouts[^](https://learn.microsoft.com/azure/azure-functions/functions-scale#timeout), scale limits[^](https://learn.microsoft.com/azure/azure-functions/functions-scale#scale), cold start[^](https://learn.microsoft.com/azure/azure-functions/functions-scale#cold-start-behavior), networking[^](https://learn.microsoft.com/azure/azure-functions/functions-scale#networking-features) and billing[^](https://learn.microsoft.com/azure/azure-functions/functions-scale#billing).
+
 Status of the plans, straight from Microsoft Learn:
 
-- **Flex Consumption** is the recommended serverless plan for new apps.
-- **Consumption** is labeled **legacy**. Hosting on **Linux** in Consumption retires on **30 September 2028**.
+- **Flex Consumption** is the recommended serverless plan for new apps.[^](https://learn.microsoft.com/azure/azure-functions/consumption-plan)
+- **Consumption** is labeled **legacy**. Hosting on **Linux** in Consumption retires on **30 September 2028**.[^](https://learn.microsoft.com/azure/azure-functions/functions-scale#operating-systemruntime)
 - **Premium** (Elastic Premium, `EP1`–`EP3`) is for apps that run continuously or nearly so and must never wait for a cold start.
 - **Dedicated** runs on a normal App Service plan: predictable cost, manual or rule-based autoscale, and you can reuse spare capacity of an existing plan.
 
 ### Flex Consumption in detail
 
-- **Instance memory**: 512 MB, 2048 MB (default) or 4096 MB.
-- **Always-ready instances**: a number of instances kept warm per function or per group, billed as a baseline. Default is 0. They do not count toward the maximum instance count.
-- **Per-function scaling**: HTTP triggers scale together in the `http` group, blob (Event Grid) triggers in `blob`, Durable triggers in `durable`; every other function scales on its own.
+- **Instance memory**: 512 MB, 2048 MB (default) or 4096 MB.[^](https://learn.microsoft.com/azure/azure-functions/flex-consumption-plan#instance-sizes)
+- **Always-ready instances**: a number of instances kept warm per function or per group, billed as a baseline. Default is 0. They do not count toward the maximum instance count.[^](https://learn.microsoft.com/azure/azure-functions/flex-consumption-plan#always-ready-instances)
+- **Per-function scaling**: HTTP triggers scale together in the `http` group, blob (Event Grid) triggers in `blob`, Durable triggers in `durable`; every other function scales on its own.[^](https://learn.microsoft.com/azure/azure-functions/flex-consumption-plan#per-function-scaling)
 - **Max instance count**: 1 to 1000, default 100.
-- Not supported: **deployment slots**, Windows, the polling blob trigger (use `source = EventGrid`), more than one app per plan, in-place migration from another plan.
+- Not supported: **deployment slots**, Windows, the polling blob trigger (use `source = EventGrid`), more than one app per plan, in-place migration from another plan.[^](https://learn.microsoft.com/azure/azure-functions/flex-consumption-plan#considerations)
 
 ### Which plan when
 
@@ -57,15 +59,15 @@ Status of the plans, straight from Microsoft Learn:
 
 ## Scaling
 
-The **scale controller** watches the event source of each trigger (queue length, HTTP traffic, partition lag) and adds or removes instances. For Service Bus, Storage queues, Event Hubs, Kafka and Cosmos DB it uses **target-based scaling**: it computes how many instances are needed from the backlog and the per-instance concurrency.
+The **scale controller** watches the event source of each trigger (queue length, HTTP traffic, partition lag) and adds or removes instances. For Service Bus, Storage queues, Event Hubs, Kafka and Cosmos DB it uses **target-based scaling**[^](https://learn.microsoft.com/azure/azure-functions/functions-target-based-scaling): it computes how many instances are needed from the backlog and the per-instance concurrency.
 
-- In Consumption and Premium, new instances are added at most **once per second for HTTP** triggers and **once every 30 seconds for non-HTTP** triggers.
-- Flex Consumption follows its own scale curve (fast at low counts, slower at high counts).
+- In Consumption and Premium, new instances are added at most **once per second for HTTP** triggers and **once every 30 seconds for non-HTTP** triggers.[^](https://learn.microsoft.com/azure/azure-functions/event-driven-scaling#understanding-scaling-behaviors)
+- Flex Consumption follows its own scale curve (fast at low counts, slower at high counts).[^](https://learn.microsoft.com/azure/azure-functions/flex-consumption-plan#scale-out-rate)
 - Dedicated and Container Apps do not use the scale controller; App Service autoscale or Container Apps rules do the job.
 
 ### Limiting scale-out
 
-Unlimited scale-out can flatten a downstream database or API. The levers:
+Unlimited scale-out can flatten a downstream database or API. The levers[^](https://learn.microsoft.com/azure/azure-functions/event-driven-scaling#limit-scale-out):
 
 | Plan | Setting |
 |---|---|
@@ -81,8 +83,8 @@ A cold start is the delay when a new instance must load the runtime and your cod
 
 - **Consumption**: cold starts happen; prewarmed placeholders soften them.
 - **Flex Consumption**: improved cold start; **always-ready** instances remove it for the baseline.
-- **Premium**: always at least one warm instance plus prewarmed buffer instances, so no cold start.
-- **Dedicated**: always running (turn on **Always On**, otherwise idle apps unload).
+- **Premium**: always at least one warm instance plus prewarmed buffer instances, so no cold start[^](https://learn.microsoft.com/azure/azure-functions/functions-premium-plan).
+- **Dedicated**: always running (turn on **Always On**, otherwise idle apps unload).[^](https://learn.microsoft.com/azure/azure-functions/dedicated-plan)
 
 Code-side mitigations: keep the deployment package small, load heavy clients (SDK clients, models) once at module level instead of per invocation, and avoid huge dependency trees.
 
@@ -99,36 +101,36 @@ Code-side mitigations: keep the deployment package small, load heavy clients (SD
 | Consumption | 5 min | 10 min |
 | Flex Consumption, Premium, Dedicated, Container Apps | 30 min | unbounded (`-1`) |
 
-Even with "unbounded", Microsoft recommends a fixed upper limit. A 24-hour timeout is written `"1.00:00:00"`, not `"24:00:00"`.
+Even with "unbounded", Microsoft recommends a fixed upper limit.[^](https://learn.microsoft.com/azure/azure-functions/functions-host-json#functiontimeout) A 24-hour timeout is written `"1.00:00:00"`, not `"24:00:00"`.
 
 ### The 230-second HTTP limit
 
-Regardless of `functionTimeout`, an **HTTP-triggered** function must **respond within 230 seconds**, because that is the idle timeout of the Azure Load Balancer in front of the app. A 10-minute job behind an HTTP trigger fails for the caller after about 4 minutes, on every plan.
+Regardless of `functionTimeout`, an **HTTP-triggered** function must **respond within 230 seconds**, because that is the idle timeout of the Azure Load Balancer in front of the app.[^](https://learn.microsoft.com/azure/azure-functions/functions-scale#timeout) A 10-minute job behind an HTTP trigger fails for the caller after about 4 minutes, on every plan.
 
 Fix: the **async request-reply** pattern. Return `202 Accepted` with a status URL, do the work in the background (a queue-triggered function or Durable Functions), and let the client poll. Durable Functions gives you this out of the box with `create_check_status_response`.
 
 ## Triggers and bindings
 
-- A **trigger** defines how a function is invoked. Every function has **exactly one**.
+- A **trigger** defines how a function is invoked. Every function has **exactly one**.[^](https://learn.microsoft.com/azure/azure-functions/functions-triggers-bindings)
 - A **binding** connects the function to another resource declaratively. **Input** bindings read data, **output** bindings write it. A function can have several or none.
 - The trigger's payload is also an input to the function.
 
 | Trigger | Typical use | Notes |
 |---|---|---|
 | HTTP | APIs, webhooks | `auth_level`: `ANONYMOUS`, `FUNCTION`, `ADMIN` |
-| Timer | scheduled jobs | NCRONTAB with **six** fields: `0 */5 * * * *` = every 5 minutes |
+| Timer | scheduled jobs | NCRONTAB with **six** fields[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-timer#ncrontab-expressions): `0 */5 * * * *` = every 5 minutes |
 | Service Bus | reliable messaging | peek-lock; completes on success, abandons on exception |
-| Storage queue | simple queues | poison messages go to `<queue>-poison` after 5 attempts |
+| Storage queue | simple queues | poison messages go to `<queue>-poison` after 5 attempts[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-storage-queue-trigger) |
 | Blob | new or changed blobs | use `source = EventGrid` (required on Flex) |
 | Event Grid | reactive events | push delivery |
 | Event Hubs | telemetry streams | checkpoints per partition |
 | Cosmos DB | change feed | needs a **lease container** |
 
-With `auth_level=FUNCTION`, the caller sends a function key in the `x-functions-key` header or the `code` query parameter. `ADMIN` requires the master key.
+With `auth_level=FUNCTION`, the caller sends a function key in the `x-functions-key` header or the `code` query parameter. `ADMIN` requires the master key.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger#api-key-authorization)[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger#http-auth)
 
 ### Cosmos DB trigger and output binding
 
-The **trigger** reads the container's **change feed**: inserts and updates, but no deletes in the default mode. It needs a **lease container** that stores a checkpoint per partition key range. If that container does not exist, the function never runs. The cleanest fix is one parameter:
+The **trigger** reads the container's **change feed**: inserts and updates, but no deletes in the default mode.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-cosmosdb-v2-trigger) It needs a **lease container** that stores a checkpoint per partition key range. If that container does not exist, the function never runs. The cleanest fix is one parameter:
 
 ```python
 @app.cosmos_db_trigger(arg_name="docs", database_name="ai", container_name="chats",
@@ -137,11 +139,11 @@ The **trigger** reads the container's **change feed**: inserts and updates, but 
 def on_change(docs: func.DocumentList): ...
 ```
 
-The **output binding** (`@app.cosmos_db_output`) upserts documents without any Cosmos SDK code: set the document on the `func.Out` parameter, as in the example below. The **input binding** reads by ID and partition key, or with a query.
+The **output binding** (`@app.cosmos_db_output`) upserts documents without any Cosmos SDK code[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-cosmosdb-v2-output): set the document on the `func.Out` parameter, as in the example below. The **input binding** reads by ID and partition key, or with a query.
 
 ### Service Bus trigger: retries and sessions
 
-The host receives messages in peek-lock mode and settles them for you (`autoCompleteMessages` is `true` by default):
+The host receives messages in peek-lock mode and settles them for you (`autoCompleteMessages` is `true` by default)[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus-trigger#peeklock-behavior)[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus#hostjson-settings):
 
 - the function returns normally: the message is **completed**,
 - the function throws: the message is **abandoned**, delivered again, and after the queue's max delivery count (default 10) moved to the **dead-letter queue**.
@@ -158,7 +160,7 @@ def process(msg: func.ServiceBusMessage): ...
 
 ### Blob trigger on Flex Consumption
 
-The classic blob trigger **polls** the container and is not supported on Flex Consumption. Use the Event Grid-based version, which reacts to an event subscription on the storage account. It is also faster and scales better on the other plans:
+The classic blob trigger **polls** the container and is not supported on Flex Consumption[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-storage-blob-trigger). Use the Event Grid-based version, which reacts to an event subscription on the storage account. It is also faster and scales better on the other plans:
 
 ```python
 @app.blob_trigger(arg_name="blob", path="documents/{name}",
@@ -168,7 +170,7 @@ def on_blob(blob: func.InputStream): ...
 
 ### Python v2 programming model
 
-In the v2 model there are no `function.json` files. Triggers and bindings are **decorators** on a `func.FunctionApp()` instance in `function_app.py`; `func.Blueprint()` splits functions across files.
+In the v2 model there are no `function.json` files. Triggers and bindings are **decorators** on a `func.FunctionApp()` instance in `function_app.py`; `func.Blueprint()` splits functions across files.[^](https://learn.microsoft.com/azure/azure-functions/functions-reference-python)
 
 ```python
 import azure.functions as func
@@ -192,7 +194,7 @@ def cleanup(timer: func.TimerRequest) -> None: ...
 
 ### Connections and identity
 
-The `connection` parameter is **not** a connection string or a host name. It is the **name (prefix) of app settings**:
+The `connection` parameter is **not** a connection string or a host name. It is the **name (prefix) of app settings**[^](https://learn.microsoft.com/azure/azure-functions/manage-connections):
 
 | Setting | Meaning |
 |---|---|
@@ -200,18 +202,18 @@ The `connection` parameter is **not** a connection string or a host name. It is 
 | `ServiceBusConnection__fullyQualifiedNamespace` = `myns.servicebus.windows.net` | identity-based: the app's **managed identity** is used |
 | `AzureWebJobsStorage__accountName` | identity-based connection for the host's own storage account |
 
-With identity-based connections, give the managed identity the right data-plane role (for example **Azure Service Bus Data Receiver**). If the host storage account has its access keys disabled, `AzureWebJobsStorage` must switch to the identity-based form, otherwise the host cannot start and timers never fire.
+With identity-based connections, give the managed identity the right data-plane role (for example **Azure Service Bus Data Receiver**). If the host storage account has its access keys disabled, `AzureWebJobsStorage` must switch to the identity-based form[^](https://learn.microsoft.com/azure/azure-functions/storage-considerations#storage-account-connection-setting), otherwise the host cannot start and timers never fire.
 
 ### local.settings.json vs app settings
 
-- `local.settings.json` holds `Values` for local runs with Core Tools. It is in `.gitignore` and is **not deployed**.
+- `local.settings.json` holds `Values` for local runs with Core Tools. It is in `.gitignore` and is **not deployed**.[^](https://learn.microsoft.com/azure/azure-functions/functions-develop-local#local-settings-file)
 - In Azure the same values become **app settings** (environment variables), ideally with Key Vault references for secrets. Set up the identity and its role before you deploy the code, see [the deployment order](#/article/key-vault/deployment-order-for-apps-that-use-secrets).
 - `APPLICATIONINSIGHTS_CONNECTION_STRING` connects the app to Application Insights.
-- `AzureWebJobs.<function>.Disabled = true` disables one function without redeploying.
+- `AzureWebJobs.<function>.Disabled = true` disables one function without redeploying.[^](https://learn.microsoft.com/azure/azure-functions/disable-function)
 
 ## host.json
 
-`host.json` sits in the project root and configures the runtime for **all functions in the app**. Per-function behaviour comes from decorators; app-wide behaviour comes from here.
+`host.json` sits in the project root and configures the runtime for **all functions in the app**.[^](https://learn.microsoft.com/azure/azure-functions/functions-host-json) Per-function behaviour comes from decorators; app-wide behaviour comes from here.
 
 ```json
 {
@@ -233,7 +235,7 @@ With identity-based connections, give the managed identity the right data-plane 
 
 ### HTTP settings
 
-The `extensions.http` section has exactly six properties. This table is the one the exam is built on:
+The `extensions.http` section has exactly six properties. This table is the one the exam is built on[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook#hostjson-settings):
 
 | Property | Default | What it does |
 |---|---|---|
@@ -253,7 +255,7 @@ How to read them:
 
 ### Service Bus and other extension settings
 
-Each binding extension has its own block under `extensions`. For Service Bus (extension 5.x):
+Each binding extension has its own block under `extensions`. For Service Bus (extension 5.x)[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus#hostjson-settings):
 
 | Property | What it does |
 |---|---|
@@ -273,11 +275,11 @@ Instead of hand-tuning per-trigger limits, you can let the host learn them:
 { "version": "2.0", "concurrency": { "dynamicConcurrencyEnabled": true, "snapshotPersistenceEnabled": true } }
 ```
 
-It is **off by default**. With snapshot persistence (default `true`), learned values are saved to storage so new instances do not start from 1. Supported for Service Bus, Storage queues and blobs.
+It is **off by default**. With snapshot persistence (default `true`), learned values are saved to storage so new instances do not start from 1. Supported for Service Bus, Storage queues and blobs.[^](https://learn.microsoft.com/azure/azure-functions/functions-concurrency#dynamic-concurrency)
 
 ## Durable Functions
 
-Durable Functions adds **stateful workflows written as code**. The orchestrator's progress is stored with **event sourcing**, so a workflow survives restarts, scale-in and long waits. The recommended backend is the **Durable Task Scheduler**; Azure Storage is the classic default, and MSSQL is another option.
+Durable Functions adds **stateful workflows written as code**. The orchestrator's progress is stored with **event sourcing**, so a workflow survives restarts, scale-in and long waits. The recommended backend is the **Durable Task Scheduler**[^](https://learn.microsoft.com/azure/durable-task/durable-functions/durable-functions-overview); Azure Storage is the classic default, and MSSQL is another option.
 
 ### Function types
 
@@ -326,7 +328,7 @@ def embed(chunk: str) -> list[float]: ...
 
 ### Orchestrator rules
 
-The orchestrator **replays** from history every time it wakes up, so its code must be **deterministic**:
+The orchestrator **replays** from history every time it wakes up, so its code must be **deterministic**[^](https://learn.microsoft.com/azure/durable-task/common/durable-task-code-constraints):
 
 - no `datetime.now()`: use `context.current_utc_datetime`,
 - no `uuid4()` or random numbers: use `context.new_guid()` or get them from an activity,
@@ -336,14 +338,14 @@ The orchestrator **replays** from history every time it wakes up, so its code mu
 
 ## Monitoring with Application Insights
 
-Set the app setting **`APPLICATIONINSIGHTS_CONNECTION_STRING`** and the host sends requests, dependencies, logs and exceptions to Application Insights. The older `APPINSIGHTS_INSTRUMENTATIONKEY` is legacy, and `AzureWebJobsStorage` is the host's own storage, not a telemetry setting. Log levels and sampling are configured in `host.json` under `logging`. See [the Application Insights article](#/article/app-insights-otel) for tables and queries.
+Set the app setting **`APPLICATIONINSIGHTS_CONNECTION_STRING`** and the host sends requests, dependencies, logs and exceptions to Application Insights.[^](https://learn.microsoft.com/azure/azure-functions/functions-monitoring) The older `APPINSIGHTS_INSTRUMENTATIONKEY` is legacy, and `AzureWebJobsStorage` is the host's own storage, not a telemetry setting. Log levels and sampling are configured in `host.json` under `logging`. See [the Application Insights article](#/article/app-insights-otel) for tables and queries.
 
 ## Deployment
 
-- `func azure functionapp publish <app-name>` deploys a local project with Core Tools.
+- `func azure functionapp publish <app-name>` deploys a local project with Core Tools.[^](https://learn.microsoft.com/azure/azure-functions/functions-run-local)
 - `az functionapp deployment source config-zip` deploys a zip package; Flex Consumption deploys a package to a blob container behind the scenes.
-- **Deployment slots** (staging, swap) exist on Premium and Dedicated (and Windows Consumption), **not on Flex Consumption**.
-- Run from package (`WEBSITE_RUN_FROM_PACKAGE`) mounts the zip read-only, which is faster and atomic.
+- **Deployment slots** (staging, swap) exist on Premium and Dedicated (and Windows Consumption), **not on Flex Consumption**.[^](https://learn.microsoft.com/azure/azure-functions/functions-deployment-slots)[^](https://learn.microsoft.com/azure/azure-functions/flex-consumption-plan#considerations)
+- Run from package (`WEBSITE_RUN_FROM_PACKAGE`) mounts the zip read-only, which is faster and atomic.[^](https://learn.microsoft.com/azure/azure-functions/run-functions-from-deployment-package)
 
 ## Exam questions walked through
 

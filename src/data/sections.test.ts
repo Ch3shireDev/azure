@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { sections } from '../lib/data'
 import { domains } from '../lib/domains'
-import { findArticle, headingSlugs } from '../lib/articles'
+import { articles, findArticle, headingSlugs } from '../lib/articles'
 import { DIFFICULTIES } from '../lib/types'
 
 const questions = sections.flatMap((s) => s.questions)
@@ -58,6 +58,15 @@ describe('quiz data (YAML)', () => {
       if (!slugCache.has(id)) slugCache.set(id, headingSlugs(article!.body))
       expect(slugCache.get(id), `${q.id}: no heading #${anchor} in ${id}`).toContain(anchor)
     }
+  })
+
+  it('backs every explanation and article with citations, and keeps them out of questions and answers', () => {
+    const cite = /\[\^\]\(https:\/\/[^\s)]+\)/
+    for (const q of questions) {
+      expect(q.explanation, `${q.id}: explanation has no citation`).toMatch(cite)
+      for (const t of [q.question, ...q.answers.map((a) => a.text)]) expect(t, q.id).not.toContain('[^](')
+    }
+    for (const a of articles) expect(a.body, `${a.id}: article has no citation`).toMatch(cite)
   })
 
   it('uses globally unique question ids', () => {

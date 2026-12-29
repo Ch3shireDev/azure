@@ -33,7 +33,7 @@ questions:
         why: |-
           This is textbook cache-aside: the application manages the cache itself, data is loaded lazily on first read, the TTL bounds the lifetime of entries, and invalidation on write removes stale data.
     explanation: |-
-      **Cache-aside** (lazy loading) is the most common caching pattern on Azure:
+      **Cache-aside**[^](https://learn.microsoft.com/azure/architecture/patterns/cache-aside#solution) (lazy loading) is the most common caching pattern on Azure:
 
       ```python
       def get_product(pid: str):
@@ -49,7 +49,7 @@ questions:
           r.delete(f"product:{pid}")  # invalidate
       ```
 
-      Two safeguards against stale data: a **TTL** (upper bound on an entry's life) and **invalidation** on write. Deleting the key is safer than overwriting it, because it avoids races between concurrent writers.
+      Two safeguards against stale data: a **TTL** (upper bound on an entry's life) and **invalidation** on write.[^](https://learn.microsoft.com/azure/architecture/patterns/cache-aside#example) Deleting the key is safer than overwriting it, because it avoids races between concurrent writers.
   - id: redis-eviction
     difficulty: medium
     article: managed-redis#eviction-policies
@@ -77,13 +77,13 @@ questions:
         why: |-
           Switching the algorithm from LRU to LFU does not help, because only keys with a TTL are still candidates. Keys without a TTL remain untouchable.
     explanation: |-
-      Eviction policies (`maxmemory-policy`):
+      Eviction policies (`maxmemory-policy`)[^](https://redis.io/docs/latest/develop/reference/eviction/):
 
       - `noeviction`: write error when out of memory.
       - `allkeys-lru` / `allkeys-lfu` / `allkeys-random`: evict any key.
       - `volatile-lru` / `volatile-lfu` / `volatile-random` / `volatile-ttl`: evict **only keys with a TTL**.
 
-      The `volatile-` prefix is the most common trap: if keys have no TTL, eviction has nothing to remove. For Redis used purely as a cache, pick `allkeys-lru` (or `allkeys-lfu`). For Redis mixing cache with durable data, set TTLs on the cache keys and stay with `volatile-*`.
+      The `volatile-` prefix is the most common trap: if keys have no TTL, eviction has nothing to remove.[^](https://learn.microsoft.com/azure/redis/best-practices-memory-management#eviction-policy) For Redis used purely as a cache, pick `allkeys-lru` (or `allkeys-lfu`). For Redis mixing cache with durable data, set TTLs on the cache keys and stay with `volatile-*`.
   - id: redis-streams
     difficulty: hard
     article: managed-redis#pubsub-vs-streams
@@ -119,10 +119,10 @@ questions:
 
       | | Pub/Sub | Streams |
       |---|---|---|
-      | Persistence | none | yes (in-memory log) |
+      | Persistence | none | yes (in-memory log)[^](https://redis.io/docs/latest/develop/data-types/streams/#listening-for-new-items-with-xread) |
       | Offline consumer | loses the message | reads it later |
-      | Work splitting | everyone gets everything | consumer groups |
-      | Acknowledgments | none | `XACK`, PEL, `XAUTOCLAIM` |
+      | Work splitting | everyone gets everything | consumer groups[^](https://redis.io/docs/latest/develop/data-types/streams/#consumer-groups) |
+      | Acknowledgments | none | `XACK`, PEL, `XAUTOCLAIM`[^](https://redis.io/docs/latest/develop/data-types/streams/#automatic-claiming) |
 
       ```text
       XADD jobs * docId 42
@@ -159,12 +159,12 @@ questions:
     explanation: |-
       Ways to set expiry in Redis:
 
-      - `SET key value EX seconds` (or `PX` milliseconds): atomic set + expiry, the usual choice;
+      - `SET key value EX seconds` (or `PX` milliseconds): atomic set + expiry, the usual choice;[^](https://redis.io/docs/latest/commands/set/#optional-arguments)
       - `EXPIRE key seconds`: add a TTL to an existing key;
-      - `TTL key`: seconds left, `-1` = no expiry, `-2` = key does not exist;
+      - `TTL key`: seconds left, `-1` = no expiry, `-2` = key does not exist;[^](https://redis.io/docs/latest/commands/ttl/)
       - `PERSIST key`: remove the TTL.
 
-      Every cache entry should have a TTL, so stale data eventually disappears even when invalidation fails.
+      Every cache entry should have a TTL, so stale data eventually disappears even when invalidation fails.[^](https://learn.microsoft.com/azure/redis/best-practices-memory-management#keys-expiration)
   - id: redis-ttl-minus-one
     difficulty: easy
     article: managed-redis#expiration-and-ttl
@@ -190,7 +190,7 @@ questions:
         why: |-
           `TTL` knows nothing about eviction. Eviction is decided by the memory policy at the moment memory runs out.
     explanation: |-
-      `TTL` return values: a positive number of seconds left, **-1** if the key has no expiry, **-2** if the key does not exist. `PTTL` gives the same in milliseconds.
+      `TTL` return values: a positive number of seconds left, **-1** if the key has no expiry, **-2** if the key does not exist.[^](https://redis.io/docs/latest/commands/ttl/) `PTTL` gives the same in milliseconds.
 
       A cache key with TTL -1 is a common source of stale data: always write cache entries with an expiry.
   - id: redis-sorted-set
@@ -224,7 +224,7 @@ questions:
       - **Hash**: objects with fields.
       - **List**: simple queues, recent items.
       - **Set**: unique membership.
-      - **Sorted set**: ranking by score, leaderboards, time-ordered indexes.
+      - **Sorted set**: ranking by score, leaderboards, time-ordered indexes.[^](https://redis.io/docs/latest/develop/data-types/sorted-sets/#updating-the-score-leaderboards)
       - **Stream**: durable event log with consumer groups.
   - id: redis-singleton-client
     difficulty: easy
@@ -253,9 +253,9 @@ questions:
     explanation: |-
       Connection best practices for Azure Managed Redis:
 
-      - create the client **once** and reuse it (singleton or pool);
-      - configure sensible timeouts and retry with backoff;
-      - use TLS and prefer Microsoft Entra ID authentication over access keys.
+      - create the client **once** and reuse it (singleton or pool);[^](https://learn.microsoft.com/azure/redis/best-practices-connection#using-forcereconnect-with-stackexchangeredis)
+      - configure sensible timeouts and retry with backoff;[^](https://learn.microsoft.com/azure/redis/best-practices-connection#retry-commands)
+      - use TLS and prefer Microsoft Entra ID authentication over access keys.[^](https://learn.microsoft.com/azure/redis/best-practices-development#use-tls-encryption)
 
       Connection churn (open/close per request) is one of the most common causes of high latency and server load.
   - id: redis-entra-auth
@@ -283,7 +283,7 @@ questions:
         why: |-
           SAS tokens belong to Azure Storage and some other services, not Redis. There is no Redis SAS.
     explanation: |-
-      Azure Managed Redis supports **Microsoft Entra ID** authentication: assign the identity an access policy on the cache, acquire a token with `azure-identity`, and pass it as the password (the client libraries have helpers that refresh it). Access keys can then be disabled.
+      Azure Managed Redis supports **Microsoft Entra ID** authentication: add the identity as a user on the cache[^](https://learn.microsoft.com/azure/redis/entra-for-authentication#add-users-or-system-principal-to-your-cache), acquire a token with `azure-identity`, and pass it as the password (the client libraries have helpers that refresh it).[^](https://learn.microsoft.com/azure/redis/entra-for-authentication#microsoft-entra-client-workflow) Access keys can then be disabled.[^](https://learn.microsoft.com/azure/redis/entra-for-authentication#disable-access-key-authentication-on-your-cache)
 
       This is the same keyless pattern as Key Vault, Cosmos DB, Service Bus and Storage.
   - id: redis-pubsub-vs-streams
@@ -311,9 +311,9 @@ questions:
         why: |-
           Publishing twice to nobody is still publishing to nobody. Pub/Sub has no buffer for disconnected subscribers.
     explanation: |-
-      **Pub/Sub**: at-most-once, fire-and-forget. Messages go only to subscribers connected right now; nothing is stored.
+      **Pub/Sub**: at-most-once, fire-and-forget. Messages go only to subscribers connected right now; nothing is stored.[^](https://redis.io/docs/latest/develop/pubsub/#delivery-semantics)
 
-      **Streams**: an append-only log (`XADD`). With **consumer groups** (`XGROUP CREATE`, `XREADGROUP`), each entry is delivered to one consumer in the group, tracked in a pending list until `XACK`, and can be reclaimed by another consumer (`XAUTOCLAIM`) if the first one crashes.
+      **Streams**: an append-only log (`XADD`). With **consumer groups** (`XGROUP CREATE`, `XREADGROUP`), each entry is delivered to one consumer in the group, tracked in a pending list until `XACK`, and can be reclaimed by another consumer (`XAUTOCLAIM`) if the first one crashes.[^](https://redis.io/docs/latest/develop/data-types/streams/#consumer-groups)
   - id: redis-cache-invalidation
     difficulty: medium
     article: managed-redis#invalidation-on-write
@@ -339,9 +339,9 @@ questions:
         why: |-
           It works, but it throws away every cached entry, causes a stampede of misses on the database, and is wildly out of proportion to one changed price.
     explanation: |-
-      Cache-aside: on read, check the cache, on a miss load from the database and store with a TTL. On write, **update the source of truth first, then invalidate the cached key**.
+      Cache-aside: on read, check the cache, on a miss load from the database and store with a TTL. On write, **update the source of truth first, then invalidate the cached key**.[^](https://learn.microsoft.com/azure/architecture/patterns/cache-aside#example)
 
-      Keep a TTL on every entry anyway, because invalidation can fail (network error, crash between the two steps). The pattern accepts brief inconsistency; if you need stronger guarantees, consider write-through or versioned keys.
+      Keep a TTL on every entry anyway, because invalidation can fail (network error, crash between the two steps). The pattern accepts brief inconsistency[^](https://learn.microsoft.com/azure/architecture/patterns/cache-aside#problems-and-considerations); if you need stronger guarantees, consider write-through or versioned keys.
   - id: redis-noeviction
     difficulty: medium
     article: managed-redis#eviction-policies
@@ -367,14 +367,14 @@ questions:
         why: |-
           With `noeviction`, commands that need more memory return an OOM error, while reads keep working. Fine for data you must not lose, bad for a pure cache.
     explanation: |-
-      Main eviction policies:
+      Main eviction policies[^](https://redis.io/docs/latest/develop/reference/eviction/):
 
       - `noeviction`: writes fail when memory is full;
       - `allkeys-lru` / `allkeys-lfu`: evict any key, least recently / least frequently used;
       - `volatile-lru` / `volatile-lfu` / `volatile-ttl`: evict only keys **with a TTL**;
       - `allkeys-random`, `volatile-random`.
 
-      For a pure cache, `allkeys-lru` is the usual choice. A `volatile-*` policy with keys that have no TTL behaves like `noeviction`.
+      For a pure cache, `allkeys-lru` is the usual choice. A `volatile-*` policy with keys that have no TTL behaves like `noeviction`.[^](https://learn.microsoft.com/azure/redis/best-practices-memory-management#eviction-policy)
   - id: redis-stampede
     difficulty: medium
     article: managed-redis#cache-stampede
@@ -402,7 +402,7 @@ questions:
     explanation: |-
       Cache stampede (thundering herd) mitigations:
 
-      - **single-flight / locking**: only one caller recomputes, using `SET ... NX EX` as a lightweight lock;
+      - **single-flight / locking**: only one caller recomputes, using `SET ... NX EX` as a lightweight lock;[^](https://redis.io/docs/latest/commands/set/#patterns)
       - **TTL jitter**: add a random offset so related keys do not expire together;
       - **early refresh**: refresh hot keys shortly before they expire.
   - id: redis-ft-create
@@ -430,7 +430,7 @@ questions:
         why: |-
           This just writes an ordinary hash with some fields. Redis would not treat it as an index definition.
     explanation: |-
-      Vector search in Redis uses the search module:
+      Vector search in Redis uses the search module[^](https://redis.io/docs/latest/develop/ai/search-and-query/vectors/):
 
       ```text
       FT.CREATE idx ON HASH PREFIX 1 doc:
@@ -438,7 +438,7 @@ questions:
                embedding VECTOR HNSW 6 TYPE FLOAT32 DIM 1536 DISTANCE_METRIC COSINE
       ```
 
-      Query with KNN syntax: `FT.SEARCH idx "*=>[KNN 5 @embedding $vec AS score]" PARAMS 2 vec <bytes> DIALECT 2`. Vector algorithms: **FLAT** (exact) and **HNSW** (approximate).
+      Query with KNN syntax: `FT.SEARCH idx "*=>[KNN 5 @embedding $vec AS score]" PARAMS 2 vec <bytes> DIALECT 2`. Vector algorithms: **FLAT** (exact) and **HNSW** (approximate).[^](https://learn.microsoft.com/azure/redis/overview-vector-similarity#index-and-search-methods)
   - id: redis-semantic-cache
     difficulty: medium
     article: managed-redis#semantic-cache
@@ -464,7 +464,7 @@ questions:
         why: |-
           The prompt is embedded and searched against embeddings of earlier prompts. If the nearest one is within a similarity threshold, its stored response is returned without calling the LLM.
     explanation: |-
-      Semantic cache flow:
+      Semantic cache flow[^](https://learn.microsoft.com/azure/redis/tutorial-semantic-cache#how-semantic-caching-works):
 
       1. Embed the incoming prompt.
       2. Run a vector search in Redis over cached prompt embeddings.
@@ -502,6 +502,8 @@ questions:
       | **Fixed** | set the TTL once, on write | prices, quotes, anything that gets outdated |
       | **Sliding** | renew the TTL on every read (`GETEX`, `EXPIRE`) | sessions that end after inactivity |
 
+      `GETEX` reads a key and can set a new expiration at the same time[^](https://redis.io/docs/latest/commands/getex/).
+
       Do not confuse expiration with **eviction**: expiration happens when the TTL reaches zero, eviction happens when memory runs out.
   - id: redis-streams-pending
     difficulty: hard
@@ -530,17 +532,17 @@ questions:
     explanation: |-
       Consumer group lifecycle:
 
-      1. `XREADGROUP GROUP g c1 ... STREAMS s >` delivers new entries and records them as **pending** for `c1`.
+      1. `XREADGROUP GROUP g c1 ... STREAMS s >` delivers new entries and records them as **pending** for `c1`.[^](https://redis.io/docs/latest/develop/data-types/streams/#consumer-groups)
       2. After processing, `XACK s g <id>` removes them from the pending list.
-      3. If a consumer dies, `XPENDING` shows its entries and `XAUTOCLAIM` / `XCLAIM` reassigns them.
+      3. If a consumer dies, `XPENDING` shows its entries and `XAUTOCLAIM` / `XCLAIM` reassigns them.[^](https://redis.io/docs/latest/develop/data-types/streams/#recovering-from-permanent-failures)
 
       This gives **at-least-once** processing, so handlers should be idempotent.
   - id: redis-ha-dev
     difficulty: hard
     article: managed-redis#tiers-and-high-availability
-    docs: https://learn.microsoft.com/azure/redis/high-availability
+    docs: https://learn.microsoft.com/azure/redis/overview#high-availability
     question: |-
-      For a **non-production** Azure Managed Redis instance, you want to minimize cost and can accept downtime and data loss if a node fails. Which setting directly reduces the price?
+      You are creating a **non-production** Azure Managed Redis instance and want to minimize cost and can accept downtime and data loss if a node fails. Which setting directly reduces the price?
     answers:
       - id: a
         text: Enable AOF persistence
@@ -560,9 +562,9 @@ questions:
         why: |-
           The eviction policy decides what is removed when memory is full. It has no effect on the price of the instance.
     explanation: |-
-      Azure Managed Redis runs with **high availability** by default: data is replicated across nodes, giving an SLA. For non-production workloads you can **disable high availability** to cut cost; there is then no SLA, and a node failure loses data.
+      Azure Managed Redis runs with **high availability** by default: data is replicated across at least two nodes.[^](https://learn.microsoft.com/azure/redis/overview#feature-comparison) For non-production workloads you can **disable high availability** to cut cost; there is then no replica and no SLA, so a node failure means downtime and lost data. Decide when you create the instance: HA can be enabled later, but not disabled.[^](https://learn.microsoft.com/azure/redis/overview#high-availability)[^](https://learn.microsoft.com/azure/redis/architecture#running-without-high-availability-mode-enabled)
 
-      Production caches should keep HA on, and for durable data consider persistence (RDB snapshots or AOF).
+      Production caches should keep HA on, and for durable data consider persistence (RDB snapshots or AOF).[^](https://learn.microsoft.com/azure/redis/how-to-persistence#types-of-data-persistence-in-redis)
   - id: redis-write-through
     difficulty: hard
     article: managed-redis#write-through-and-write-behind
@@ -590,8 +592,8 @@ questions:
     explanation: |-
       Caching strategies:
 
-      - **Cache-aside**: load on miss, invalidate on write. Simple, but the first read after a change misses.
-      - **Write-through**: write to the cache together with the source of truth, so the cache always holds the latest value.
+      - **Cache-aside**: load on miss, invalidate on write. Simple, but the first read after a change misses.[^](https://learn.microsoft.com/azure/architecture/patterns/cache-aside#problems-and-considerations)
+      - **Write-through**: write to the cache together with the source of truth, so the cache always holds the latest value.[^](https://learn.microsoft.com/azure/architecture/patterns/cache-aside#problems-and-considerations)
       - **Write-behind**: write to the cache and persist asynchronously. Fast, but risk of data loss.
 
       Write-through fits read-heavy, rarely changing data where post-update latency matters. Keep a TTL as a safety net.
@@ -627,7 +629,7 @@ questions:
         PARAMS 2 vec <bytes> SORTBY score DIALECT 2
       ```
 
-      `*` means no filter. Filtering before KNN is the Redis answer to "RAG with metadata filtering".
+      `*` means no filter[^](https://redis.io/docs/latest/develop/ai/search-and-query/vectors/). Filtering before KNN is the Redis answer to "RAG with metadata filtering".
   - id: redis-rate-limit-race
     difficulty: hard
     article: managed-redis#atomic-operations-and-rate-limiting
@@ -672,4 +674,4 @@ questions:
           raise TooManyRequests()
       ```
 
-      For multi-step logic that must be atomic, use `MULTI`/`EXEC` or a Lua script.
+      For multi-step logic that must be atomic, use `MULTI`/`EXEC` or a Lua script.[^](https://redis.io/docs/latest/commands/incr/#pattern-rate-limiter-2)

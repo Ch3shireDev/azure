@@ -53,14 +53,14 @@ questions:
     explanation: |-
       Key KQL operators:
 
-      - `where`: filter rows (put it as early as possible),
+      - `where`: filter rows (put it as early as possible),[^](https://learn.microsoft.com/kusto/query/best-practices#reduce-the-amount-of-data-being-processed)
       - `summarize agg() by col`: aggregate (`count()`, `avg()`, `percentile()`, `dcount()`),
-      - `bin(timestamp, 5m)`: round time down to buckets,
+      - `bin(timestamp, 5m)`: round time down to buckets,[^](https://learn.microsoft.com/kusto/query/bin-function)
       - `project` / `extend`: select / add columns,
       - `top N by col`, `order by col desc`,
       - `render timechart`: chart in the portal.
 
-      Table names: classic Application Insights uses `requests`, `dependencies`, `exceptions` with `timestamp`; a workspace-based resource queried from Log Analytics uses `AppRequests`, `AppDependencies`, `AppExceptions` with `TimeGenerated`.
+      Table names: classic Application Insights uses `requests`, `dependencies`, `exceptions` with `timestamp`; a workspace-based resource queried from Log Analytics uses `AppRequests`, `AppDependencies`, `AppExceptions` with `TimeGenerated`.[^](https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete#types-of-telemetry)
   - id: kql-join
     difficulty: hard
     article: log-analytics-kql#joining-requests-and-exceptions
@@ -115,11 +115,11 @@ questions:
       Correlation in Application Insights is based on:
       - `operation_Id`: the whole distributed trace,
       - `operation_ParentId`: the parent item,
-      - `id` (in requests/dependencies): the item's own span ID.
+      - `id` (in requests/dependencies): the item's own span ID.[^](https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete#context)
 
-      Join kinds worth remembering: `innerunique` (**default**, deduplicates the left side), `inner`, `leftouter`, `leftanti` (rows without a match, e.g. requests without exceptions).
+      Join kinds worth remembering: `innerunique` (**default**, deduplicates the left side), `inner`, `leftouter`, `leftanti` (rows without a match, e.g. requests without exceptions).[^](https://learn.microsoft.com/kusto/query/join-operator#returns)
 
-      Performance tip: filter both sides **before** the join and put the smaller table on the left.
+      Performance tip: filter both sides **before** the join and put the smaller table on the left.[^](https://learn.microsoft.com/kusto/query/join-operator)
   - id: kql-container-logs
     difficulty: medium
     article: log-analytics-kql#container-logs-in-containerlogv2
@@ -168,14 +168,14 @@ questions:
           `KubePodInventory` holds pod state (phase, node, restarts), not container output. It has no `LogMessage` column.
     explanation: |-
       Container Insights tables:
-      - **ContainerLogV2**: stdout/stderr with `PodName`, `PodNamespace`, `ContainerName`, `LogSource`, `LogMessage` (can be dynamic JSON),
+      - **ContainerLogV2**: stdout/stderr with `PodName`, `PodNamespace`, `ContainerName`, `LogSource`, `LogMessage` (can be dynamic JSON),[^](https://learn.microsoft.com/azure/azure-monitor/containers/container-insights-logs-schema#table-comparison)
       - **KubePodInventory**: pod state, restarts, node,
       - **KubeEvents**: Kubernetes events,
       - **Perf** / **InsightsMetrics**: CPU and memory metrics.
 
-      `ContainerLogV2` can use the cheaper **Basic logs** plan, which limits querying capabilities and retention in exchange for lower ingestion cost.
+      `ContainerLogV2` can use the cheaper **Basic logs** plan. Ingestion is cheaper, but you pay for the data each query scans.[^](https://learn.microsoft.com/azure/azure-monitor/logs/basic-logs-query)
 
-      String operators: `has` (whole term, fast, uses the index), `contains` (substring, slower), `startswith`, `endswith`, `==` (exact, case-sensitive), `=~` (case-insensitive).
+      String operators: `has` (whole term, fast, uses the index), `contains` (substring, slower), `startswith`, `endswith`, `==` (exact, case-sensitive), `=~` (case-insensitive).[^](https://learn.microsoft.com/kusto/query/datatypes-string-operators#operators-on-strings)
   - id: kql-where-ago
     difficulty: easy
     article: log-analytics-kql#time-filters-with-ago
@@ -201,7 +201,7 @@ questions:
         why: |-
           KQL is not SQL. It is a pipeline of operators starting with a table name.
     explanation: |-
-      KQL basics: start with a table, pipe (`|`) through operators. `ago(timespan)` subtracts from the current time; timespans look like `5m`, `1h`, `7d`. Comparison operators: `==`, `!=`, `<`, `>`, `<=`, `>=`, and `between (a .. b)`.
+      KQL basics: start with a table, pipe (`|`) through operators. `ago(timespan)` subtracts from the current time;[^](https://learn.microsoft.com/kusto/query/ago-function) timespans look like `5m`, `1h`, `7d`. Comparison operators: `==`, `!=`, `<`, `>`, `<=`, `>=`, and `between (a .. b)`.
   - id: kql-project-extend
     difficulty: easy
     article: log-analytics-kql#project-and-extend
@@ -227,7 +227,7 @@ questions:
         why: |-
           `where` filters rows. It cannot define new columns.
     explanation: |-
-      Column operators: **`project`** (select/rename/compute, keep only listed), **`extend`** (add computed columns), **`project-away`** (drop columns), **`project-rename`**, **`project-keep`**.
+      Column operators: **`project`** (select/rename/compute, keep only listed)[^](https://learn.microsoft.com/kusto/query/project-operator), **`extend`** (add computed columns)[^](https://learn.microsoft.com/kusto/query/extend-operator), **`project-away`** (drop columns), **`project-rename`**, **`project-keep`**.
   - id: kql-top
     difficulty: easy
     article: log-analytics-kql#top-take-and-sort
@@ -253,7 +253,7 @@ questions:
         why: |-
           This returns a single number, the maximum duration, not the 10 slowest requests.
     explanation: |-
-      `take N` (alias `limit`) samples N rows. `top N by col [asc|desc]` returns ordered top rows (desc is the default). `sort by col` (alias `order by`) sorts the whole result.
+      `take N` (alias `limit`) returns any N rows.[^](https://learn.microsoft.com/kusto/query/take-operator) `top N by col [asc|desc]` returns ordered top rows (desc is the default).[^](https://learn.microsoft.com/kusto/query/top-operator) `sort by col` (alias `order by`) sorts the whole result.
   - id: kql-has-contains
     difficulty: easy
     article: log-analytics-kql#string-operators
@@ -279,7 +279,7 @@ questions:
         why: |-
           `has` matches whole terms using the term index, which is much faster than substring search.
     explanation: |-
-      String operators: `has` (term, indexed, fast), `contains` (substring), `startswith`, `endswith`, `==` (exact, case-sensitive), `=~` (case-insensitive equality), `in`, `matches regex`. Prefer `has` when you search for whole words.
+      String operators: `has` (term, indexed, fast), `contains` (substring), `startswith`, `endswith`, `==` (exact, case-sensitive), `=~` (case-insensitive equality), `in`, `matches regex`. Prefer `has` when you search for whole words.[^](https://learn.microsoft.com/kusto/query/datatypes-string-operators#understanding-string-terms)[^](https://learn.microsoft.com/kusto/query/best-practices)
   - id: kql-count-by
     difficulty: easy
     article: log-analytics-kql#summarize-and-count
@@ -305,7 +305,7 @@ questions:
         why: |-
           This returns how many **distinct** result codes exist, not how many requests each has.
     explanation: |-
-      `summarize <aggregation> by <columns>` is KQL's GROUP BY. Common aggregations: `count()`, `countif()`, `dcount()`, `avg()`, `sum()`, `min()`, `max()`, `percentile()`, `percentiles()`, `make_list()`, `arg_max()`.
+      `summarize <aggregation> by <columns>` is KQL's GROUP BY.[^](https://learn.microsoft.com/kusto/query/summarize-operator) Common aggregations: `count()`, `countif()`, `dcount()`, `avg()`, `sum()`, `min()`, `max()`, `percentile()`, `percentiles()`, `make_list()`, `arg_max()`.
   - id: kql-percentiles
     difficulty: medium
     article: log-analytics-kql#percentiles
@@ -331,7 +331,7 @@ questions:
         why: |-
           `percentile()` is an aggregation and cannot be used in `extend` on individual rows.
     explanation: |-
-      Percentiles are the standard way to describe latency. Use `percentile(col, N)` for one or `percentiles(col, 50, 95, 99)` for several (columns are named `percentile_duration_95` etc.). Add `where timestamp > ago(24h)` to limit the window.
+      Percentiles are the standard way to describe latency. Use `percentile(col, N)` for one or `percentiles(col, 50, 95, 99)` for several (columns are named `percentile_duration_95` etc.).[^](https://learn.microsoft.com/kusto/query/percentiles-aggregation-function) Add `where timestamp > ago(24h)` to limit the window.
   - id: kql-render-timechart
     difficulty: medium
     article: log-analytics-kql#render-timechart
@@ -357,7 +357,7 @@ questions:
         why: |-
           `bin(timestamp, 5m)` creates 5-minute buckets, `count()` aggregates each, and `render timechart` draws a line chart over time.
     explanation: |-
-      Time series pattern: `summarize <agg> by bin(timestamp, <size>)` then `render timechart`. Add a second `by` column (for example `cloud_RoleName`) to get one line per series. Other render types: `barchart`, `columnchart`, `piechart`, `areachart`, `scatterchart`.
+      Time series pattern: `summarize <agg> by bin(timestamp, <size>)` then `render timechart`. Add a second `by` column (for example `cloud_RoleName`) to get one line per series. Other render types[^](https://learn.microsoft.com/kusto/query/render-operator#visualization): `barchart`, `columnchart`, `piechart`, `areachart`, `scatterchart`.
   - id: kql-dcount-users
     difficulty: medium
     article: log-analytics-kql#distinct-counts
@@ -383,7 +383,7 @@ questions:
         why: |-
           This counts all rows, including repeated users.
     explanation: |-
-      `dcount(col [, accuracy])` estimates distinct counts using HyperLogLog, fast and with small error. For an exact count on small sets: `summarize by user_Id | count`. Also useful: `dcountif()`.
+      `dcount(col [, accuracy])` estimates distinct counts using HyperLogLog, fast and with small error.[^](https://learn.microsoft.com/kusto/query/dcount-aggregation-function#estimation-accuracy) For an exact count on small sets: `summarize by user_Id | count`. Also useful: `dcountif()`.
   - id: kql-countif-rate
     difficulty: medium
     article: log-analytics-kql#failure-rate-with-countif
@@ -409,7 +409,7 @@ questions:
         why: |-
           Averaging `success` as 0/1 gives the **success** rate, not the failure rate the question asks for.
     explanation: |-
-      `countif(predicate)` counts rows matching a condition inside `summarize`. Use a floating-point literal (`100.0`) to avoid integer division. With sampling enabled, prefer `sumif(itemCount, success == false) / sum(itemCount)`.
+      `countif(predicate)` counts rows matching a condition inside `summarize`.[^](https://learn.microsoft.com/kusto/query/countif-aggregation-function) Use a floating-point literal (`100.0`) to avoid integer division. With sampling enabled, prefer `sumif(itemCount, success == false) / sum(itemCount)`.
   - id: kql-let
     difficulty: medium
     article: log-analytics-kql#reusing-values-with-let
@@ -437,11 +437,11 @@ questions:
     explanation: |-
       ```kusto
       let window = 2h;
-      let slow = requests | where timestamp > ago(window) and duration > 1s;
+      let slow = requests | where timestamp > ago(window) and duration > 1000;
       slow | summarize count() by name
       ```
 
-      `let` can also define tabular expressions and user-defined functions.
+      `let` can also define tabular expressions and user-defined functions.[^](https://learn.microsoft.com/kusto/query/let-statement)
   - id: kql-parse
     difficulty: medium
     article: log-analytics-kql#extracting-values-with-parse
@@ -467,7 +467,7 @@ questions:
         why: |-
           This filters rows but does not extract any values.
     explanation: |-
-      Text extraction in KQL: **`parse`** (pattern with literals and `name:type`), **`extract()`** (regex), `split()`, `parse_json()` / `todynamic()` for JSON. With structured logging (OpenTelemetry attributes), values land in `customDimensions` and need no parsing.
+      Text extraction in KQL: **`parse`** (pattern with literals and `name:type`)[^](https://learn.microsoft.com/kusto/query/parse-operator), **`extract()`** (regex), `split()`, `parse_json()` / `todynamic()` for JSON. With structured logging (OpenTelemetry attributes), values land in `customDimensions` and need no parsing.
   - id: kql-arg-max
     difficulty: medium
     article: log-analytics-kql#latest-row-per-group
@@ -493,7 +493,7 @@ questions:
         why: |-
           `arg_max(col, *)` returns the row with the maximum value of `col` in each group, including all columns.
     explanation: |-
-      `arg_max(ExprToMaximize, *)` / `arg_min(...)` return the full row at the max/min. A classic for "latest state per entity" (heartbeats, last error per service, last log per pod).
+      `arg_max(ExprToMaximize, *)` / `arg_min(...)` return the full row at the max/min.[^](https://learn.microsoft.com/kusto/query/arg-max-aggregation-function) A classic for "latest state per entity" (heartbeats, last error per service, last log per pod).
   - id: kql-mv-expand
     difficulty: hard
     article: log-analytics-kql#expanding-arrays-with-mv-expand
@@ -519,7 +519,7 @@ questions:
         why: |-
           `make_set` builds a set of distinct arrays, not counts per element.
     explanation: |-
-      `mv-expand` expands dynamic arrays or property bags into multiple rows (the reverse of `make_list`/`make_set`). Combine with `tostring()`/`toint()` because expanded values are `dynamic`.
+      `mv-expand` expands dynamic arrays or property bags into multiple rows (the reverse of `make_list`/`make_set`).[^](https://learn.microsoft.com/kusto/query/mv-expand-operator) Combine with `tostring()`/`toint()` because expanded values are `dynamic`.
   - id: kql-join-kind
     difficulty: hard
     article: log-analytics-kql#join-kinds
@@ -545,7 +545,7 @@ questions:
         why: |-
           There is no automatic sampling of the right side. Large right sides are just slower.
     explanation: |-
-      Join kinds: `innerunique` (default), `inner`, `leftouter`, `rightouter`, `fullouter`, `leftanti`, `rightanti`, `leftsemi`, `rightsemi`. Put the smaller table on the left for performance, and filter both sides by time before joining.
+      Join kinds: `innerunique` (default)[^](https://learn.microsoft.com/kusto/query/join-operator#returns), `inner`, `leftouter`, `rightouter`, `fullouter`, `leftanti`, `rightanti`, `leftsemi`, `rightsemi`. Put the smaller table on the left for performance[^](https://learn.microsoft.com/kusto/query/join-operator), and filter both sides by time before joining.
   - id: kql-make-series
     difficulty: hard
     article: log-analytics-kql#filling-gaps-with-make-series
@@ -577,7 +577,7 @@ questions:
       | render timechart
       ```
 
-      `make-series` also enables series functions like `series_decompose_anomalies()` for anomaly detection.
+      `make-series` also enables series functions like `series_decompose_anomalies()` for anomaly detection.[^](https://learn.microsoft.com/kusto/query/make-series-operator)
   - id: kql-union
     difficulty: hard
     article: log-analytics-kql#union
@@ -603,7 +603,7 @@ questions:
         why: |-
           `union` stacks rows from both tables, and `withsource` adds a column with the originating table name.
     explanation: |-
-      `union` combines rows from several tables (columns are merged by name). Options: `withsource=<col>`, `kind=inner|outer`, and wildcards like `union App*`. It also works across workspaces with `workspace("name").Table`.
+      `union` combines rows from several tables (columns are merged by name). Options: `withsource=<col>`, `kind=inner|outer`, and wildcards like `union App*`.[^](https://learn.microsoft.com/kusto/query/union-operator#parameters) It also works across workspaces with `workspace("name").Table`.
   - id: kql-log-alert
     difficulty: hard
     article: log-analytics-kql#log-search-alerts
@@ -629,4 +629,4 @@ questions:
         why: |-
           Exceptions do not equal failed requests, and a message text filter does not reliably identify the operation. It is also a count, not a rate.
     explanation: |-
-      Log alert rules run a query on a schedule and evaluate a **measure** (a column or row count) against a threshold, optionally split by dimensions. Use `bin(timestamp, ...)` aligned with the aggregation granularity, and compute rates with `100.0 * countif(...) / count()`.
+      Log alert rules run a query on a schedule and evaluate a **measure** (a column or row count) against a threshold, optionally split by dimensions.[^](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-create-log-alert-rule) Use `bin(timestamp, ...)` aligned with the aggregation granularity, and compute rates with `100.0 * countif(...) / count()`.

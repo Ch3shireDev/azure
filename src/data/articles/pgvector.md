@@ -1,6 +1,8 @@
 # Crash course: Azure Database for PostgreSQL Flexible Server + pgvector
 
-> As of December 2026, pgvector 0.8.x. Postgres is not a "vector database". It is a normal relational database with a `vector` type and two approximate indexes bolted on. That is exactly why the exam likes it: every trap comes from the Postgres planner having opinions of its own.
+> As of December 2026. The defaults below are those of pgvector **0.8.x**. Version 1.0 came out on 8 December 2026 and changes two of them: iterative scans are on for HNSW, and `ivfflat.probes` defaults to `sqrt(lists)`[^](https://github.com/pgvector/pgvector/blob/master/CHANGELOG.md). Azure Database for PostgreSQL currently offers 0.8.7[^](https://learn.microsoft.com/azure/postgresql/extensions/concepts-extensions-versions#vector), so the 0.8 defaults apply there.
+>
+> Postgres is not a "vector database". It is a normal relational database with a `vector` type and two approximate indexes bolted on. That is exactly why the exam likes it: every trap comes from the Postgres planner having opinions of its own.
 
 ## Map in 30 seconds
 
@@ -18,7 +20,7 @@
 
 ## Enabling pgvector on Azure
 
-On Flexible Server you cannot `CREATE EXTENSION` whatever you like. Azure keeps an **allowlist** in the `azure.extensions` server parameter.
+On Flexible Server you cannot `CREATE EXTENSION` whatever you like. Azure keeps an **allowlist** in the `azure.extensions` server parameter.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-allow-extensions)
 
 Order of operations:
 
@@ -42,12 +44,12 @@ Order of operations:
 
 Key details:
 
-- The extension is called **`vector`**, not `pgvector`. `CREATE EXTENSION pgvector` fails. A favorite distractor.
-- The allowlist is **server**-level; `CREATE EXTENSION` is **database**-level.
+- The extension is called **`vector`**, not `pgvector`. `CREATE EXTENSION pgvector` fails.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-use-pgvector#enable-extension) A favorite distractor.
+- The allowlist is **server**-level; `CREATE EXTENSION` is **database**-level.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-use-pgvector#enable-extension)
 - Some extensions (e.g. `pg_cron`, `pg_stat_statements`) also need `shared_preload_libraries` and a restart. **`vector` does not.** If an answer says to restart the server for pgvector, it is wrong.
 - Azure-specific cousins worth knowing:
-    - **`pg_diskann`**: a DiskANN index (Azure only), an alternative to HNSW for large datasets. Also via the allowlist. It depends on `vector`, so `CREATE EXTENSION pg_diskann CASCADE` installs both. From version 0.6 it indexes up to **16,000** dimensions with product quantization (marked as preview in the docs).
-    - **`azure_ai`**: call Azure OpenAI from SQL, e.g. `azure_openai.create_embeddings('deployment-name', 'text')`. The embedding is generated inside the database, with no application code.
+    - **`pg_diskann`**: a DiskANN index (Azure only), an alternative to HNSW for large datasets. Also via the allowlist. It depends on `vector`, so `CREATE EXTENSION pg_diskann CASCADE` installs both.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-use-pgdiskann) From version 0.6 it indexes up to **16,000** dimensions with product quantization (marked as preview in the docs).[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-use-pgdiskann)
+    - **`azure_ai`**: call Azure OpenAI from SQL, e.g. `azure_openai.create_embeddings('deployment-name', 'text')`. The embedding is generated inside the database, with no application code.[^](https://learn.microsoft.com/azure/postgresql/azure-ai/generative-ai-azure-openai)
 
 ## Data types
 
@@ -65,12 +67,12 @@ CREATE TABLE docs (
 | `vector` | float4 (4 B) | 16,000 | **2,000** |
 | `halfvec` | float2 (2 B) | 16,000 | **4,000** |
 | `bit` | 1 bit | large | 64,000 (Hamming/Jaccard) |
-| `sparsevec` | non-zero elements | large | 1,000 **non-zero** elements (HNSW only) |
+| `sparsevec` | non-zero elements | large | 1,000 **non-zero** elements (HNSW only)[^](https://github.com/pgvector/pgvector/tree/v0.8.7#hnsw) |
 
 Where people trip up:
 
-- **The column must declare its dimensions** to be indexed. `embedding vector` (without `(1536)`) can be created, but the index fails with `column does not have dimensions`.
-- **`text-embedding-3-large` = 3,072 dimensions.** That is more than 2,000, so an index on `vector(3072)` fails with `column cannot have more than 2000 dimensions for hnsw index`. Options:
+- **The column must declare its dimensions** to be indexed. `embedding vector` (without `(1536)`) can be created, but the index fails with `column does not have dimensions`.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#limits)
+- **`text-embedding-3-large` = 3,072 dimensions.** That is more than 2,000, so an index on `vector(3072)` fails with `column cannot have more than 2000 dimensions for hnsw index`[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#limits). Options:
     1. `halfvec(3072)` (limit 4,000), or an index on an **expression with a cast**:
 
        ```sql
@@ -80,7 +82,7 @@ Where people trip up:
        ORDER BY embedding::halfvec(3072) <=> '[...]'::halfvec(3072) LIMIT 5;
        ```
 
-    2. The `dimensions` parameter of text-embedding-3 (e.g. 1536 or 1024). v3 models support it; ada-002 does not.
+    2. The `dimensions` parameter of text-embedding-3 (e.g. 1536 or 1024). v3 models support it; ada-002 does not.[^](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure#embeddings)
     3. **DiskANN** on Azure, with product quantization turned on:
 
        ```sql
@@ -89,7 +91,7 @@ Where people trip up:
        ```
 
     4. Binary quantization (`bit`) plus reranking. Too much work for the exam, but know the keyword.
-- You **can** store more than 2,000 dimensions. You just cannot index them as `vector`. Without an index you get exact search, i.e. a full scan. It works, slowly.
+- You **can** store more than 2,000 dimensions. You just cannot index them as `vector`.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#limits) Without an index you get exact search, i.e. a full scan. It works, slowly.
 
 ## Distances and operators
 
@@ -105,7 +107,7 @@ Where people trip up:
 
 ### Why is the inner product negative
 
-Postgres indexes can only scan in **ascending** order (`ORDER BY ... ASC`). The inner product is a similarity (more = better), so pgvector negates it, making the "closest" row the smallest value so that `ORDER BY x <#> q LIMIT k` can use the index.
+Postgres indexes can only scan in **ascending** order (`ORDER BY ... ASC`).[^](https://github.com/pgvector/pgvector/tree/v0.8.7#getting-started) The inner product is a similarity (more = better), so pgvector negates it, making the "closest" row the smallest value so that `ORDER BY x <#> q LIMIT k` can use the index.
 
 ```sql
 -- correct: most similar first, index used
@@ -124,7 +126,7 @@ Second trap: the `inner_product(a, b)` function returns the **ordinary** (positi
 ### Which metric to choose
 
 - **Cosine (`<=>`)**: direction matters, length does not. The safe default for text embeddings. If unsure, pick this.
-- **Inner product (`<#>`)**: for **normalized** vectors (length 1), it gives **the same ranking** as cosine and is cheaper (no division by norms). Azure OpenAI embeddings **are normalized**, so Microsoft explicitly recommends `<#>` for performance.
+- **Inner product (`<#>`)**: for **normalized** vectors (length 1), it gives **the same ranking** as cosine and is cheaper (no division by norms). Azure OpenAI embeddings **are normalized**, so Microsoft explicitly recommends `<#>` for performance.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#performance)
 - **L2 (`<->`)**: when the vector magnitude also matters (e.g. numeric features, non-NLP). For normalized vectors the ranking is the same too, because ‖a−b‖² = 2 − 2·cos.
 
 Exam takeaway: **for normalized embeddings, all three give the same ranking**. They differ in the numeric value and the compute cost. If the question asks for "the fastest with OpenAI embeddings", the answer is inner product. If the vectors are **not** normalized and semantics matter, pick cosine.
@@ -133,7 +135,7 @@ Rule from the model itself: **use the metric the model was trained with or the v
 
 ## Operator classes: the query operator must match the index
 
-You build an index **for one metric**, chosen through the operator class:
+You build an index **for one metric**, chosen through the operator class[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#selecting-the-index-access-function):
 
 | Metric | `vector` opclass | `halfvec` opclass | Operator in `ORDER BY` |
 |---|---|---|---|
@@ -168,7 +170,7 @@ Need several metrics? Several indexes. Each costs space and write time.
 
 ## Indexes: exact vs ANN
 
-Without an index, pgvector does **exact nearest neighbor search**: it computes the distance to every row. 100% recall, O(n) performance. Up to a few tens of thousands of rows, that can be good enough.
+Without an index, pgvector does **exact nearest neighbor search**: it computes the distance to every row. 100% recall, O(n) performance.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#indexing) Up to a few tens of thousands of rows, that can be good enough.
 
 HNSW and IVFFlat are **ANN (approximate nearest neighbor)** indexes. They are fast, but **may return different results than exact search**. That is not a bug, it is the price of speed. Quality is measured as **recall**: what percentage of the true top-k the index found.
 
@@ -189,10 +191,12 @@ SET hnsw.ef_search = 100;  -- per session / per transaction (SET LOCAL)
 | `ef_construction` | build | **64** | better graph → better recall, slower build (must be ≥ 2·m) |
 | `hnsw.ef_search` | query | **40** | better recall, slower query |
 
-- **No training step**, so you can create it **on an empty table** and load data later. The index updates itself on INSERT.
+The build defaults come from the Microsoft guide[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#index-options-1), the query default from the pgvector docs[^](https://github.com/pgvector/pgvector/tree/v0.8.7#query-options).
+
+- **No training step**, so you can create it **on an empty table** and load data later. The index updates itself on INSERT.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#hierarchical-navigable-small-worlds-hnsw)
 - Better speed/recall trade-off than IVFFlat.
-- Slower build and more memory. The build is much faster when the graph fits in `maintenance_work_mem`; if it does not, you get a NOTICE and the build slows down drastically. `max_parallel_maintenance_workers` helps too.
-- **`ef_search` caps the number of candidates returned.** With `ef_search = 40`, a query with `LIMIT 100` returns at most ~40 rows. Want more? Raise `ef_search` to at least the LIMIT.
+- Slower build and more memory. The build is much faster when the graph fits in `maintenance_work_mem`; if it does not, you get a NOTICE and the build slows down drastically.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#index-build-time) `max_parallel_maintenance_workers` helps too.
+- **`ef_search` caps the number of candidates returned.** With `ef_search = 40`, a query with `LIMIT 100` returns at most ~40 rows.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#filtering) Want more? Raise `ef_search` to at least the LIMIT.
 
 ### IVFFlat
 
@@ -208,12 +212,14 @@ SET ivfflat.probes = 32;
 | Parameter | When | Default / recommendation | Bigger = |
 |---|---|---|---|
 | `lists` | build | `rows / 1000` up to 1M rows, `sqrt(rows)` above | smaller clusters, faster queries at the same probes, worse recall |
-| `ivfflat.probes` | query | default **1**; start with `lists/10` (≤1M) or `sqrt(lists)` | better recall, slower |
+| `ivfflat.probes` | query | default **1** (`sqrt(lists)` since 1.0); start with `lists/10` (≤1M) or `sqrt(lists)` | better recall, slower |
+
+The starting values are Microsoft's recommendation[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#index-options).
 
 - **Needs data at build time** (centroids are computed from the rows in the table). Built on an empty or nearly empty table, the centroids come from nothing. Recall will be terrible and pgvector only emits a NOTICE. Rule: **load the data first, then `CREATE INDEX`**.
 - After large data changes the centroids go stale. Then `REINDEX`.
-- `probes = lists` means you search everything = exact search (the planner will not use the index at all).
-- Faster to build and less memory than HNSW, worse speed/recall.
+- `probes = lists` means you search everything = exact search (the planner will not use the index at all).[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#inverted-file-with-flat-compression-ivfflat)
+- Faster to build and less memory than HNSW, worse speed/recall.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#indexing)
 
 ### HNSW vs IVFFlat cheat sheet
 
@@ -227,7 +233,7 @@ SET ivfflat.probes = 32;
 | Build parameters | `m` (16), `ef_construction` (64) | `lists` |
 | Data keeps changing | copes | needs a periodic REINDEX |
 
-Default exam answer: **HNSW**. IVFFlat when the question stresses fast build, low memory or data loaded once. On Azure there is also **DiskANN** (`pg_diskann`, `USING diskann`) for very large datasets, with no training and a good trade-off.
+Default exam answer: **HNSW**. IVFFlat when the question stresses fast build, low memory or data loaded once. On Azure there is also **DiskANN** (`pg_diskann`, `USING diskann`) for very large datasets, with no training and a good trade-off.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#disk-approximate-nearest-neighbor-diskann)
 
 ### Tuning recall vs latency
 
@@ -254,6 +260,8 @@ CREATE INDEX docs_meta_gin_path ON docs USING gin (metadata jsonb_path_ops);
 | `metadata ?| array['a','b']`, `?&` | ✅ | ❌ |
 | `metadata->>'category' = 'faq'` | ❌ | ❌ |
 
+Source: the PostgreSQL manual[^](https://www.postgresql.org/docs/current/datatype-json.html#JSON-INDEXING).
+
 Trap: `metadata->>'category' = 'faq'` **does not use GIN**. Either rewrite it with `@>`, or create a B-tree expression index:
 
 ```sql
@@ -271,11 +279,11 @@ ORDER BY embedding <=> :q
 LIMIT 10;
 ```
 
-With an HNSW/IVFFlat index, the `WHERE` filter is applied **after** the index scan. HNSW with `ef_search = 40` pulls ~40 candidates; if only 10% are "faq", **you get ~4 results instead of 10**. No error.
+With an HNSW/IVFFlat index, the `WHERE` filter is applied **after** the index scan.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#filtering) HNSW with `ef_search = 40` pulls ~40 candidates; if only 10% are "faq", **you get ~4 results instead of 10**. No error.
 
 Fixes:
 
-1. **Iterative index scans** (pgvector ≥ 0.8.0): the index keeps scanning until it collects enough results.
+1. **Iterative index scans** (pgvector ≥ 0.8.0): the index keeps scanning until it collects enough results.[^](https://github.com/pgvector/pgvector/tree/v0.8.7#iterative-index-scans)
 
    ```sql
    SET hnsw.iterative_scan = relaxed_order;   -- or strict_order
@@ -283,7 +291,7 @@ Fixes:
    SET ivfflat.iterative_scan = relaxed_order;
    ```
 
-   **Off** by default.
+   **Off** by default in 0.8, on by default for HNSW in 1.0.[^](https://github.com/pgvector/pgvector/blob/master/CHANGELOG.md)
 2. Raise `hnsw.ef_search` / `ivfflat.probes`.
 3. A **partial index** for a frequent, fixed filter value:
 
@@ -292,8 +300,8 @@ Fixes:
    WHERE (metadata->>'category') = 'faq';
    ```
 
-   The query must use **exactly the same** condition (`LIKE` instead of `=` → index not used).
-4. **Partitioning** (e.g. by tenant or date) with a vector index per partition.
+   The query must use **exactly the same** condition (`LIKE` instead of `=` → index not used).[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#partial-indexes)
+4. **Partitioning** (e.g. by tenant or date) with a vector index per partition.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#partitioning)
 5. A very selective filter (few matching rows) → a B-tree on the filter column. The planner can then pick the B-tree and do an exact search on a small subset, which can be the best option of all.
 
 ### Hybrid search
@@ -302,16 +310,16 @@ Vector search plus full-text (`tsvector`, GIN), combined e.g. with Reciprocal Ra
 
 ## PgBouncer on Flexible Server
 
-- Built in; enable it with the server parameter **`pgbouncer.enabled = true`** (no restart).
+- Built in; enable it with the server parameter **`pgbouncer.enabled = true`** (no restart).[^](https://learn.microsoft.com/azure/postgresql/connectivity/concepts-pgbouncer#enable-and-configure-pgbouncer)
 - Connect to **the same host on port 6432** (instead of 5432).
-- **General Purpose and Memory Optimized only.** **Burstable has no PgBouncer.** Scaling down to Burstable turns it off.
-- Pool mode is **transaction** by default. Consequence: session state does not survive between transactions, so `SET hnsw.ef_search = 100;` in one transaction may not apply to the next. Use `SET LOCAL` in the same transaction as the query.
-- Prepared statements in transaction mode work only when `max_prepared_statements > 0` (default 0). Npgsql/psycopg with auto-prepare can break on this.
+- **General Purpose and Memory Optimized only.** **Burstable has no PgBouncer.** Scaling down to Burstable turns it off.[^](https://learn.microsoft.com/azure/postgresql/connectivity/concepts-pgbouncer#limitations)
+- Pool mode is **transaction** by default.[^](https://learn.microsoft.com/azure/postgresql/connectivity/concepts-pgbouncer#enable-and-configure-pgbouncer) Consequence: session state does not survive between transactions, so `SET hnsw.ef_search = 100;` in one transaction may not apply to the next. Use `SET LOCAL` in the same transaction as the query.
+- Prepared statements in transaction mode work only when `max_prepared_statements > 0` (default 0).[^](https://learn.microsoft.com/azure/postgresql/connectivity/concepts-pgbouncer#enable-and-configure-pgbouncer) Npgsql/psycopg with auto-prepare can break on this.
 - Why it matters for AI: RAG and serverless apps (Functions, scaling Container Apps) open hundreds of short connections. Postgres pays for every connection with a process. PgBouncer absorbs that.
 
 ### Pooling modes
 
-`pgbouncer.pool_mode` decides when a server connection goes back to the pool:
+`pgbouncer.pool_mode` decides when a server connection goes back to the pool[^](https://www.pgbouncer.org/features.html):
 
 | Mode | Connection is released | Consequence |
 |---|---|---|
@@ -390,7 +398,7 @@ For .NET developers: the **`Pgvector`** NuGet package (+ `Pgvector.EntityFramewo
 7. **The column must declare dimensions** (`vector(1536)`) to be indexed.
 8. **Build IVFFlat after loading data.** HNSW can be built on an empty table.
 9. **Recall too low → raise `hnsw.ef_search` / `ivfflat.probes`.** Not `m`, if the question says "without rebuilding the index".
-10. **`ef_search` (40) caps the number of results.** `LIMIT 100` with ef_search 40 → too few rows.
+10. **`ef_search` (40) caps the number of results** as long as iterative scans are off. `LIMIT 100` with ef_search 40 → too few rows.
 11. **A WHERE filter with ANN = post-filter → fewer results.** Fix: iterative scans (0.8.0+), a partial index, partitioning.
 12. **Normalized embeddings (Azure OpenAI): L2, cosine and IP give the same ranking**; IP is the cheapest.
 13. **GIN `jsonb_path_ops` only supports `@>`** (and jsonpath). `->>` with `=` does not use GIN at all.
@@ -432,7 +440,7 @@ IVFFlat computes centroids (k-means) from the data present at build time. On an 
 **11. HNSW recall is too low and you cannot rebuild the index. Which parameter?**
 Raise `hnsw.ef_search` (default 40), e.g. `SET hnsw.ef_search = 100`. `m` and `ef_construction` require a rebuild.
 
-**12. A query with `LIMIT 200` on an HNSW index returns ~40 rows. What is wrong?**
+**12. On pgvector 0.8, a query with `LIMIT 200` on an HNSW index returns ~40 rows. What is wrong?**
 `hnsw.ef_search` = 40 caps the candidate list. Raise `ef_search` to at least 200 (or enable iterative scans).
 
 **13. A 500k-row table with IVFFlat. How many `lists` and `probes` to start with?**
@@ -444,7 +452,7 @@ You search every cluster = exact search, and the planner does not use the index 
 **15. When should you choose IVFFlat over HNSW?**
 When fast builds and low memory matter, and the data is loaded once or rarely changes, at the cost of worse speed/recall. Otherwise, HNSW.
 
-**16. RAG: `WHERE metadata @> '{"tenant":"acme"}' ORDER BY embedding <=> :q LIMIT 10` returns 3 rows although acme has thousands of documents. Why? Name 3 fixes.**
+**16. RAG on pgvector 0.8: `WHERE metadata @> '{"tenant":"acme"}' ORDER BY embedding <=> :q LIMIT 10` returns 3 rows although acme has thousands of documents. Why? Name 3 fixes.**
 The ANN index filters **after** the scan: HNSW returns ~ef_search candidates and only 3 are acme. Fixes: `SET hnsw.iterative_scan = relaxed_order` (pgvector 0.8+), a higher `ef_search`, a partial index `WHERE ...tenant = 'acme'`, partitioning by tenant, a B-tree on tenant (the planner does an exact search on the subset when the filter is selective). Best: tenant as a regular column, not in jsonb.
 
 **17. You have `CREATE INDEX ... USING gin (metadata jsonb_path_ops)`. Which query uses it: `metadata ? 'author'`, `metadata @> '{"lang":"en"}'`, `metadata->>'lang' = 'en'`?**
@@ -476,5 +484,5 @@ No. HNSW/IVFFlat are approximate NN. Measure recall against exact search. To get
 - [Enable and use pgvector – Azure Database for PostgreSQL](https://learn.microsoft.com/en-us/azure/postgresql/extensions/how-to-use-pgvector)
 - [Optimize performance when using pgvector – Azure](https://learn.microsoft.com/en-us/azure/postgresql/extensions/how-to-optimize-performance-pgvector)
 - [PgBouncer in Azure Database for PostgreSQL](https://learn.microsoft.com/azure/postgresql/connectivity/concepts-pgbouncer)
-- [pgvector – iterative index scans (docs 0.8.5)](https://docs.pgedge.com/pgvector/v0-8-5/iterative-index-scans/)
+- [pgvector README](https://github.com/pgvector/pgvector) and [changelog](https://github.com/pgvector/pgvector/blob/master/CHANGELOG.md)
 - [pgvector: a guide for DBA, part 2 – indexes (March 2026)](https://www.dbi-services.com/blog/pgvector-a-guide-for-dba-part-2-indexes-update-march-2026/)

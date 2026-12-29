@@ -10,6 +10,7 @@ import python from 'highlight.js/lib/languages/python'
 import sql from 'highlight.js/lib/languages/sql'
 import yaml from 'highlight.js/lib/languages/yaml'
 import plaintext from 'highlight.js/lib/languages/plaintext'
+import { rehypeCitations } from '../lib/citations'
 import { kusto } from '../lib/kusto'
 
 /**
@@ -18,8 +19,8 @@ import { kusto } from '../lib/kusto'
  */
 const languages = { bash, csharp, dockerfile, json, python, sql, yaml, plaintext, kusto }
 const aliases = { bash: ['sh', 'shell'], kusto: ['kql'], plaintext: ['text', 'txt'] }
-const rehypePlugins = [[rehypeHighlight, { languages, aliases }]] as never
-const articlePlugins = [rehypeSlug, [rehypeHighlight, { languages, aliases }]] as never
+const rehypePlugins = [rehypeCitations, [rehypeHighlight, { languages, aliases }]] as never
+const articlePlugins = [rehypeSlug, rehypeCitations, [rehypeHighlight, { languages, aliases }]] as never
 
 interface Props {
   children: string

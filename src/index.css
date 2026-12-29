@@ -170,6 +170,7 @@ fieldset:disabled .option {
 .md p + pre,
 .md pre + p,
 .md p + ul,
+.md table + p,
 .md ul + p {
   margin-top: 0.6rem;
 }
@@ -229,6 +230,13 @@ fieldset:disabled .option {
 .md th:first-child,
 .md td:first-child {
   min-width: 6rem;
+}
+
+/* Citations: the padding makes the small number easier to tap. */
+.md .cite a {
+  padding: 0.4em 0.2em;
+  font-weight: 400;
+  text-decoration: none;
 }
 
 .hljs-keyword,
