@@ -38,6 +38,11 @@
 - Pytanie `ai-span-kind-rpc` zastąpiło `ai-traceparent`, bo nagłówek `traceparent` jest już w `ai-distributed-tracing`.
 - Sekcja „Choosing the span kind” w artykule o Application Insights.
 
+## Nowa treść: wybór usługi kontenerowej
+
+- Pytanie `aca-choose-service` zastąpiło `aca-secret-update`, bo restart po zmianie sekretu opisują już `aca-secrets` i `aca-app-vs-revision-scope`.
+- Sekcja „Choosing a container service” w artykule o Container Apps.
+
 ## Czego nie potwierdzono
 
 - Cena autoscale w Cosmos DB, około 1,5 raza wyższa za RU niż w trybie ręcznym. Nie ma jej na sprawdzonych stronach, więc zdanie nie ma przypisu.

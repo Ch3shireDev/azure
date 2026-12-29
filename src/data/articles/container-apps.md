@@ -15,6 +15,28 @@
 | Ingress | none, internal, external | internal = same environment only |
 | Secret | app-level value | changing it does **not** create a revision |
 
+## Choosing a container service
+
+Several Azure services run containers, and the exam likes to list them side by side. Look for the requirement that only one of them meets[^](https://learn.microsoft.com/azure/container-apps/compare-options):
+
+| Service | Pick it when | Rule it out when |
+|---|---|---|
+| **Container Apps** | microservices, workers and jobs; service discovery, traffic splitting, KEDA, scale to zero | you need the Kubernetes API |
+| AKS | you need the **Kubernetes API**, custom operators or full control of the cluster | nobody wants to run a cluster |
+| Container Instances | one isolated container, started on demand | you need scaling, load balancing or revisions |
+| App Service | a web app or web API, from code or a container | the app is a queue worker that should scale to zero |
+| Azure Functions | short functions with triggers and bindings | you want to run any container without the functions model |
+
+Example: "containerized background tasks, lowest cost, service discovery and traffic splitting, event-driven, **no need for the native Kubernetes API**".
+
+- *Event-driven* and *lowest cost* point to scale to zero: Container Apps or Functions.
+- *Service discovery* and *traffic splitting* between versions are built into Container Apps.
+- *No Kubernetes API* removes the only reason to prefer AKS.
+
+The answer is **Container Apps**. The two can also be combined: Container Apps can host Azure Functions as containers[^](https://learn.microsoft.com/azure/container-apps/functions-overview).
+
+**Azure Spring Apps** still appears in older questions. It hosts only Java Spring applications and will be retired on March 31, 2028, with Container Apps as a recommended replacement[^](https://learn.microsoft.com/azure/spring-apps/basic-standard/retirement-announcement).
+
 ## Environments
 
 The hierarchy is **environment → container app → revision → replica**.
@@ -231,6 +253,7 @@ With several revisions, replicas or containers, add `--revision`, `--replica` an
 
 ## Exam traps
 
+- "Service discovery, traffic splitting, event-driven, no Kubernetes API needed" → Container Apps. "Needs the Kubernetes API" → AKS.
 - "Scale to zero" + CPU rule → impossible.
 - "Which change creates a revision?" → template changes (image, env vars, scale rules), not secrets or ingress.
 - "Secret updated, old value still used" → restart the revision.

@@ -334,34 +334,49 @@ questions:
       ```
 
       Affinity is best effort: if the replica disappears, for example during scale-in, the client moves to another one and the state in memory is gone.[^](https://learn.microsoft.com/azure/container-apps/sticky-sessions) The better design keeps the state in Redis or Cosmos DB. Without affinity, ingress also spreads requests more evenly.[^](https://learn.microsoft.com/azure/container-apps/sticky-sessions)
-  - id: aca-secret-update
+  - id: aca-choose-service
     difficulty: medium
-    article: container-apps#updating-a-secret
-    docs: https://learn.microsoft.com/azure/container-apps/manage-secrets
+    article: container-apps#choosing-a-container-service
+    docs: https://learn.microsoft.com/azure/container-apps/compare-options
     question: |-
-      You update the value of an existing **secret** in a container app, referenced by an environment variable. The running app **still uses the old value**. Why?
+      A team packages a set of document-processing workers and a small API as containers. The platform must:
+
+      - react to queue messages and cost nothing while the queues are empty,
+      - let the services find each other by name,
+      - send a share of the API traffic to a new version,
+      - be fully managed; nobody needs `kubectl` or the Kubernetes API.
+
+      Which service fits best?
     answers:
       - id: a
-        text: Secrets are cached by the environment for 24 hours
+        text: Azure Container Instances
         why: |-
-          There is no 24-hour cache. The new value is stored immediately; the replicas simply have not reloaded it.
+          It runs single container groups on demand. Scaling, load balancing and revisions are not part of the service, so you would have to build them yourself.
       - id: b
-        text: Secrets are app-scoped, so no new revision is created; restart it
+        text: Azure Container Apps
         correct: true
         why: |-
-          Changing a secret does not create a new revision. Existing replicas keep the value they started with until you restart the revision or create a new one.
+          It covers the whole list: KEDA scaling from queues down to zero, service discovery inside an environment, traffic splitting between revisions, and no cluster to manage.
       - id: c
-        text: Secrets can only be updated by deleting and recreating the app
+        text: Azure Kubernetes Service
         why: |-
-          Secrets can be updated in place with `az containerapp secret set`. Recreation is never needed.
+          It can do all of this, but its main advantage is direct access to the Kubernetes API, which nobody needs here. You would also pay for nodes and operate more of the platform.
       - id: d
-        text: The environment variable must use `keyvaultref:` syntax
+        text: Azure Functions on a Premium plan
         why: |-
-          Key Vault references are an option for storing secrets, but plain secrets update fine. The problem is that the replicas were not restarted.
+          Functions are event-driven, but built around the functions programming model rather than general-purpose containers. The Premium plan also keeps at least one instance running, so it never costs zero.
     explanation: |-
-      **App-scope** changes (secrets, ingress, registry credentials, Dapr settings, revision mode) do not create a new revision. **Revision-scope** changes (template: image, env vars, scale rules, probes) do.[^](https://learn.microsoft.com/azure/container-apps/revisions#change-types)
+      Match the keywords to the service[^](https://learn.microsoft.com/azure/container-apps/compare-options):
 
-      After changing a secret value, restart the active revision (`az containerapp revision restart`) or deploy a new revision so replicas pick it up.[^](https://learn.microsoft.com/azure/container-apps/manage-secrets)
+      | Requirement | Service |
+      |---|---|
+      | microservices, service discovery, traffic splitting, event-driven, scale to zero | **Container Apps** |
+      | direct access to the Kubernetes API | AKS |
+      | one isolated container, no orchestration | Container Instances |
+      | web app or web API | App Service |
+      | short functions with triggers and bindings | Azure Functions |
+
+      "No access to the Kubernetes API required" is the hint that rules out AKS in favor of Container Apps. You may also see **Azure Spring Apps** among the answers: it only hosts Java Spring applications and will be retired on March 31, 2028, with Container Apps as a recommended replacement[^](https://learn.microsoft.com/azure/spring-apps/basic-standard/retirement-announcement).
   - id: aca-revision-label
     difficulty: medium
     article: container-apps#revision-labels
