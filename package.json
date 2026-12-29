@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "build:koko": "tsc -b && vite build --mode koko",
     "lint": "oxlint",
     "test": "vitest run",
     "test:watch": "vitest",

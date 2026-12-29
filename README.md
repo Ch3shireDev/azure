@@ -2,7 +2,7 @@
 
 Exam-style practice questions for **Microsoft Azure AI-200**, as a mobile-first PWA.
 
-Live: https://ch3shiredev.github.io/azure/
+Live: https://azure.koko.edu.pl/
 
 - 15 sections (one per service in the exam scope), 20 questions each (300 total), 4 answers per question
 - Difficulty levels (easy / medium / hard) with a filter on the home page

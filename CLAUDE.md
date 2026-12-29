@@ -15,22 +15,17 @@ Mobile-first PWA with exam-style practice questions for **Microsoft Azure AI-200
 ## Commands
 
 ```bash
-npm run dev      # dev server (served under the base path)
+npm run dev      # dev server
 npm test         # vitest run
 npm run lint     # oxlint
 npm run build    # tsc -b && vite build
-npm run build:koko  # the copy embedded in Koko, see below
 ```
 
-Base path defaults to `/azure/` (live: https://ch3shiredev.github.io/azure/); override with `BASE_PATH`. CI (`.github/workflows/deploy.yml`) runs lint + tests + build on every push/PR and deploys `master` to GitHub Pages (repo setting: Pages → Source: GitHub Actions).
+Base path defaults to `/` (live: https://azure.koko.edu.pl/); override with `BASE_PATH`. CI (`.github/workflows/deploy.yml`) runs lint + tests + build on every push/PR and deploys `master` to GitHub Pages (repo setting: Pages → Source: GitHub Actions).
 
-## Embedded in Koko
+## Part of Koko
 
-This repo is also the `azure/` folder of [koko.edu.pl](https://github.com/Ch3shireDev/koko.edu.pl) (a git subtree), served at koko.edu.pl/azure/ and linked from Koko's start screen.
-
-- `npm run build:koko` builds that copy: entry `src/main.koko.tsx` = the same app + Koko's look (`src/koko.css`), a "Back to Koko" arrow, Koko's light/dark setting (`src/lib/koko.ts`), and no service worker or manifest (Koko's service worker caches the files). The normal build contains none of it.
-- Changes travel both ways with commands run **in the koko.edu.pl repo**: `npm run azure:pull` and `npm run azure:push`. A push to this repo does not update Koko by itself.
-- Progress is stored per site, so github.io and koko.edu.pl keep separate points and runs. Keep `localStorage` keys prefixed with `ai200-`: Koko shares the storage.
+The app lives at https://azure.koko.edu.pl/ (custom domain in the repo's Pages settings) and wears the look of [Koko](https://koko.edu.pl/): `src/koko.css` mirrors the colors and shapes of `src/style.css` in koko.edu.pl on top of Bootstrap. Koko's start screen links here, and the arrow on the home page leads back.
 
 ## Quiz content (`src/data/sections/*.yaml`)
 

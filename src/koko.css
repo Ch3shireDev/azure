@@ -1,4 +1,4 @@
-/* Koko's comic notebook look, loaded only in the build embedded in Koko (see src/lib/koko.ts).
+/* Koko's comic notebook look, loaded after Bootstrap and index.css.
    Colors and shapes mirror src/style.css in koko.edu.pl. Bootstrap variables first, a few shapes after. */
 
 :root {

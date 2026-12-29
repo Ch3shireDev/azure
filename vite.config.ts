@@ -4,23 +4,15 @@ import babel from '@rolldown/plugin-babel'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// GitHub Pages serves the project under /<repo-name>/. Override with BASE_PATH.
-const base = process.env.BASE_PATH ?? '/azure/'
+// Served at the root of azure.koko.edu.pl. Override with BASE_PATH.
+const base = process.env.BASE_PATH ?? '/'
 
-// `--mode koko` builds the copy embedded in koko.edu.pl: Koko's look, and no service worker or manifest of its own.
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
   base,
   plugins: [
     react(),
     babel({ presets: [reactCompilerPreset()] }),
-    mode === 'koko' && {
-      name: 'koko-entry',
-      transformIndexHtml: {
-        order: 'pre' as const,
-        handler: (html: string) => html.replace('/src/main.tsx', '/src/main.koko.tsx'),
-      },
-    },
-    mode !== 'koko' && VitePWA({
+    VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'logo.svg', 'apple-touch-icon.png'],
       manifest: {
@@ -40,6 +32,7 @@ export default defineConfig(({ mode }) => ({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globIgnores: ['**/*{cyrillic,vietnamese}*'],
       },
     }),
   ],
@@ -52,4 +45,4 @@ export default defineConfig(({ mode }) => ({
     setupFiles: ['./src/test/setup.ts'],
     css: false,
   },
-}))
+})
