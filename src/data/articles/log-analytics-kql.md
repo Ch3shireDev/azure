@@ -95,6 +95,16 @@ traces
 
 **`parse`** creates **typed columns** from the placeholders.[^](https://learn.microsoft.com/kusto/query/parse-operator) Use `extract()` with a regular expression when the format varies, and `parse_json()` for JSON. Better still, log structured attributes and read them from `customDimensions`.
 
+### Reading values from JSON
+
+```kusto
+AppTraces
+| extend d = parse_json(Message)
+| extend Outcome = tostring(d.usage.outcome)
+```
+
+**`parse_json()`** turns text into a dynamic value, which you read with dots.[^](https://learn.microsoft.com/kusto/query/parse-json-function) A wrong path gives an empty value, not an error.
+
 ### Reusing values with let
 
 ```kusto
@@ -135,6 +145,8 @@ requests
 ```
 
 Two details matter: `countif()` counts only matching rows while `count()` keeps the total[^](https://learn.microsoft.com/kusto/query/countif-aggregation-function), and **`100.0`** forces floating-point math, since dividing integers cuts off the fraction. If you filter failures with `where` first, the total is gone and the rate is always 100%.
+
+With sampling turned on, replace `count()` with `sum(ItemCount)` and `countif(...)` with `sumif(ItemCount, ...)`, because one row stands for several requests.[^](https://learn.microsoft.com/azure/azure-monitor/reference/tables/apprequests)
 
 ### Percentiles
 

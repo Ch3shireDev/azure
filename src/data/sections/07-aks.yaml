@@ -624,3 +624,42 @@ questions:
       - An **`HTTPRoute`** maps host names and paths to Services.[^](https://learn.microsoft.com/azure/aks/app-routing-gateway-api#create-kubernetes-gateway-and-httproute)
 
       The older variant (`az aks approuting enable`) installs a managed NGINX controller for classic `Ingress` objects.[^](https://learn.microsoft.com/azure/aks/app-routing) Exam questions written before the change may still expect "the application routing add-on" for a managed ingress controller. Other supported options are Application Gateway for Containers and the Istio add-on.
+  - id: aks-empty-endpoints
+    difficulty: medium
+    article: aks#a-service-without-endpoints
+    docs: https://learn.microsoft.com/troubleshoot/azure/azure-kubernetes/connectivity/connection-issues-application-hosted-aks-cluster
+    question: |-
+      On AKS, three `ranker` pods are **Ready** and answer on port 8000 when you call them by pod IP. Calls through the ClusterIP service fail:
+
+      ```text
+      $ kubectl describe svc ranker
+      Selector:    app=rank
+      Port:        80/TCP
+      TargetPort:  8000/TCP
+      Endpoints:   <none>
+      ```
+
+      What should you do?
+    answers:
+      - id: a
+        text: Change the `targetPort` of the service from 8000 to 80
+        why: The pods listen on 8000, so this port is right. A wrong port would also still show endpoints, just ones that do not answer.
+      - id: b
+        text: Change the type of the service to `LoadBalancer`
+        why: This adds a public IP in front of the same empty list of pods. The requests would still have nowhere to go.
+      - id: c
+        text: Allow port 8000 in the network security group
+        why: Calls to the pod IPs already work, so the network lets them through. The service simply has no pods to send traffic to.
+      - id: d
+        text: Change the service selector to match the pod labels
+        correct: true
+        why: The list is empty because no pod has the label `app=rank`. With the right selector the Ready pods appear as endpoints.
+    explanation: |-
+      A Service finds its pods **by labels**. Ready pods with `Endpoints: <none>` almost always mean that the **selector** does not match the pod labels.[^](https://learn.microsoft.com/troubleshoot/azure/azure-kubernetes/connectivity/connection-issues-application-hosted-aks-cluster)
+
+      ```bash
+      kubectl get pods --show-labels
+      kubectl get endpointslices -l kubernetes.io/service-name=ranker
+      ```
+
+      Work from the inside out: pod, then service, then ingress. Endpoints that exist but do not answer point to a wrong `targetPort` instead.

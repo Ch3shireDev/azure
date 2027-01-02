@@ -48,6 +48,8 @@ RagApi:Search:MinScore
 Billing:Currency
 ```
 
+`*`, `,` and `\` are reserved in queries, so don't use them as separators.[^](https://learn.microsoft.com/azure/azure-app-configuration/concept-key-value#keys)
+
 Load one application's settings with a **key filter**: `RagApi:*`. The wildcard works as a prefix match.[^](https://learn.microsoft.com/azure/azure-app-configuration/concept-key-value#query-key-values) Providers can also trim the prefix, so the app sees `Search:TopK`.[^](https://learn.microsoft.com/azure/azure-app-configuration/howto-best-practices#key-groupings)
 
 ### Labels per environment

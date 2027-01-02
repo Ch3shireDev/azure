@@ -35,6 +35,8 @@ function go(hash: string) {
   })
 }
 
+const size = findSection('aks')!.questions.length
+
 describe('<App>', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -53,10 +55,10 @@ describe('<App>', () => {
     render(<App />)
     go('#/quiz/aks')
     expect(screen.getByRole('heading', { name: 'Azure Kubernetes Service' })).toBeInTheDocument()
-    expect(screen.getByText('Question 1 / 20')).toBeInTheDocument()
+    expect(screen.getByText(`Question 1 / ${size}`)).toBeInTheDocument()
 
     go('#/review/aks')
-    expect(screen.getAllByRole('region', { name: 'Explanation' })).toHaveLength(20)
+    expect(screen.getAllByRole('region', { name: 'Explanation' })).toHaveLength(size)
   })
 
   it('renders code blocks with syntax highlighting', () => {
@@ -144,10 +146,10 @@ describe('<App>', () => {
     expect(screen.queryByRole('region', { name: 'Your points' })).toBeNull()
     go('#/quiz/aks')
     expect(sent).toContainEqual({ type: 'view', hash: '#/quiz/aks', title: 'Azure Kubernetes Service', home: false })
-    expect(lesson()).toEqual({ value: 0, max: 20, combo: 0, hit: false, points: 0 })
+    expect(lesson()).toEqual({ value: 0, max: size, combo: 0, hit: false, points: 0 })
     await answer(first.answers.find((a) => a.correct)!.id)
     expect(await screen.findByText('+100 points')).toBeInTheDocument()
-    expect(lesson()).toEqual({ value: 1, max: 20, combo: 1, hit: true, points: 100 })
+    expect(lesson()).toEqual({ value: 1, max: size, combo: 1, hit: true, points: 100 })
 
     await user.click(screen.getByRole('button', { name: 'Next' }))
     await answer(second.answers.find((a) => !a.correct)!.id)
@@ -160,7 +162,7 @@ describe('<App>', () => {
 
     go('#/')
     expect(lesson()).toBeNull()
-    expect(await screen.findByText('you know 1/20')).toBeInTheDocument()
+    expect(await screen.findByText(`you know 1/${size}`)).toBeInTheDocument()
     expect(screen.getByText(/^1 due for review/)).toBeInTheDocument()
   })
 

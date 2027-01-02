@@ -150,6 +150,10 @@ az aks check-acr -g rg-ai -n aks-ai --acr contosoai.azurecr.io
 
 Exit code **137** (128 + SIGKILL) with reason `OOMKilled` means the container crossed its **memory limit**.[^](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#my-container-is-terminated) Raise the limit or use less memory. A CPU limit never kills a container; it only **throttles** it.[^](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#requests-and-limits)
 
+### A Service without endpoints
+
+Pods are Ready and answer by IP, but the Service does not, and `kubectl describe svc` shows `Endpoints: <none>`: the **selector does not match the pod labels**.[^](https://learn.microsoft.com/troubleshoot/azure/azure-kubernetes/connectivity/connection-issues-application-hosted-aks-cluster) If there are endpoints but no answer, check `targetPort`.
+
 ## Health probes
 
 | Probe | Controls |

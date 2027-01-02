@@ -166,6 +166,10 @@ Scenario rules:
 - **Monitoring the backlog** → the **change feed estimator** (shows how many changes are waiting).[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-processor#error-handling)
 - An exception in the delegate → the checkpoint does not advance, and the same batch arrives again.[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-processor#error-handling)
 
+**Push or pull?** The Azure Functions trigger and the change feed processor use the **push** model: your code is handed the changes.[^](https://learn.microsoft.com/azure/cosmos-db/read-change-feed#read-change-feed-with-a-push-model) In the **pull** model your code asks for them and stores its own position.
+
+The processor has four parts[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-processor#components-of-the-change-feed-processor): the **monitored container** (source of changes), the **lease container** (state and coordination), the **compute instance** (the host) and the **delegate** (your code).
+
 ## TTL, stored procedures, triggers and UDFs
 
 **TTL (time to live)** automatically deletes items a given number of seconds after their last modification (`_ts`). With provisioned throughput, deletion runs in the background on leftover RUs.[^](https://learn.microsoft.com/azure/cosmos-db/time-to-live)

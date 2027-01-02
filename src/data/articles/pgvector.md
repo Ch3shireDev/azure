@@ -329,6 +329,31 @@ Vector search plus full-text (`tsvector`, GIN), combined e.g. with Reciprocal Ra
 
 Many short, independent transactions → **transaction**. An app that depends on session state, such as temporary tables or session-level `SET` → **session**.
 
+## PostgreSQL basics the exam also asks about
+
+### Composite B-tree indexes
+
+Put the columns compared with `=` **first**, then the one used for a range or for sorting:
+
+```sql
+-- WHERE tenant_id = $1 AND created_at >= $2 ORDER BY created_at LIMIT 50
+CREATE INDEX ON messages (tenant_id, created_at);
+```
+
+Equality on the leading columns, plus an inequality on the next one, limits the part of the index that is read.[^](https://www.postgresql.org/docs/current/indexes-multicolumn.html) A B-tree also returns rows in order, so `ORDER BY ... LIMIT` needs no sort.[^](https://www.postgresql.org/docs/current/indexes-ordering.html)
+
+### Many-to-many relationships
+
+Use a **junction table** with a foreign key to each side.[^](https://learn.microsoft.com/training/modules/build-query-azure-database-postgresql/4-create-manage-schemas) `ON DELETE CASCADE` on one of the keys removes the assignments when the row it **references** is deleted. The rows on the other side stay.
+
+### Memory for each operation
+
+`work_mem` is a limit for **one operation**, such as a sort or a hash. A complex query can use several chunks, and every parallel worker can use its own.[^](https://learn.microsoft.com/azure/postgresql/parameters/parameters-resource-usage-memory) Before you raise it, calculate `sessions × operations × work_mem`.
+
+### Verifying the server certificate
+
+`sslmode=require` only encrypts. `verify-ca` also checks that the certificate comes from a trusted CA, and **`verify-full`** checks the host name too. Give the file with the trusted roots in `sslrootcert`.[^](https://learn.microsoft.com/azure/postgresql/security/security-tls-how-to-connect) `sslcert` and `sslkey` belong to the client.
+
 ## Example: Python (psycopg 3 + pgvector)
 
 ```bash

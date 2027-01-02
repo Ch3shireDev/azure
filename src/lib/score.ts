@@ -25,7 +25,7 @@ export function scoreAnswer(score: Score, difficulty: Difficulty, correct: boole
   }
 }
 
-// One flawless pass through all 300 questions is worth roughly 13,000 points.
+// One flawless pass through all 343 questions is worth roughly 15,000 points.
 const LEVELS = [
   { from: 0, name: 'Free Tier' },
   { from: 50, name: 'Trial Subscription' },

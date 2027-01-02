@@ -73,6 +73,8 @@ For a user-assigned identity, also set `acrUserManagedIdentityID` to its **clien
 
 Turn on **continuous deployment** in the Deployment Center. App Service adds an **ACR webhook** that calls the app on every push to the tag[^](https://learn.microsoft.com/azure/app-service/deploy-ci-cd-custom-container#enable-cicd). With the CLI there are two steps: `az webapp deployment container config --enable-cd true` prints the webhook URL, and `az acr webhook create` registers it in the registry[^](https://learn.microsoft.com/azure/app-service/deploy-ci-cd-custom-container#automate-with-cli). It fits a stable tag such as `prod`, ideally aimed at a staging slot.
 
+`az webapp config container set` changes the image once, in the production slot unless you add `--slot`.[^](https://learn.microsoft.com/cli/azure/webapp/config/container#az-webapp-config-container-set) Continuous deployment is a separate switch: `az webapp deployment container config --enable-cd true`.[^](https://learn.microsoft.com/cli/azure/webapp/deployment/container#az-webapp-deployment-container-config)
+
 ### Persistent storage
 
 Files written inside a container disappear on restart. For **Linux custom containers**, `/home` is **not persisted by default**[^](https://learn.microsoft.com/azure/app-service/configure-custom-container#use-persistent-shared-storage):
@@ -112,6 +114,10 @@ App settings are injected as **environment variables**, including into custom co
 | Custom | `CUSTOMCONNSTR_Catalog` |
 
 Outside .NET, plain app settings are simpler.
+
+### Certificates in application code
+
+An uploaded certificate is not visible to your code until its thumbprint is in the **`WEBSITE_LOAD_CERTIFICATES`** app setting (`*` loads all).[^](https://learn.microsoft.com/azure/app-service/configure-ssl-certificate-in-code#make-the-certificate-accessible) Containers get the certificates as files.
 
 ## Key Vault references
 

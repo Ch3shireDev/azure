@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import type { Question } from '../lib/types'
 import { shuffle } from '../lib/shuffle'
 import { inKoko, showLesson } from '../lib/koko'
+import { correctIds, emptyResponse, hint, isComplete, isCorrect, responseOf, rightParts } from '../lib/answers'
 import { LETTERS } from '../lib/letters'
-import { clearSession, loadSession, saveSession, type QuizSession } from '../lib/progress'
+import { clearSession, loadSession, saveSession, type Attempt, type QuizSession } from '../lib/progress'
 import { AnswerReview } from './AnswerReview'
 import { ArticleLink } from './ArticleLink'
 import { DifficultyBadge } from './DifficultyBadge'
 import { Markdown } from './Markdown'
+import { Slots } from './Slots'
 
 export type AnswerHandler = (
   question: Question,
@@ -28,13 +30,11 @@ interface Props {
   random?: () => number
 }
 
-type Attempt = QuizSession['attempts'][number]
-
 function freshSession(questions: Question[], random: () => number): QuizSession {
   return {
     questionIds: questions.map((q) => q.id),
     orders: Object.fromEntries(
-      questions.map((q) => [q.id, shuffle(q.answers.map((a) => a.id), random)]),
+      questions.map((q) => [q.id, shuffle(q.tokens ?? q.answers.map((a) => a.id), random)]),
     ),
     index: 0,
     attempts: [],
@@ -70,7 +70,8 @@ export function Quiz({
   const orders = initial.orders
   const [index, setIndex] = useState(initial.index)
   const [attempts, setAttempts] = useState<Attempt[]>(initial.attempts)
-  const [selected, setSelected] = useState<string | null>(null)
+  /** Null until the first choice. */
+  const [selected, setSelected] = useState<string[] | null>(null)
   const [showReview, setShowReview] = useState(false)
 
   useEffect(() => {
@@ -118,13 +119,14 @@ export function Quiz({
   const order = orders[question.id]
   const byId = new Map(question.answers.map((a) => [a.id, a]))
   const attempt = attempts.find((a) => a.questionId === question.id)
-  const correctLetter = LETTERS[order.findIndex((id) => byId.get(id)?.correct)]
+  const response = attempt ? responseOf(attempt) : (selected ?? emptyResponse(question))
+  const multiple = question.kind === 'multiple'
   const isLast = index === questions.length - 1
 
   function submit() {
-    if (!selected || attempt) return
-    const correct = Boolean(byId.get(selected)?.correct)
-    const next = [...attempts, { questionId: question.id, chosenId: selected, correct }]
+    if (!isComplete(question, response) || attempt) return
+    const correct = isCorrect(question, response)
+    const next = [...attempts, { questionId: question.id, response, correct }]
     setAttempts(next)
     void onAnswer?.(question, correct, correct ? comboOf(attempts) + 1 : 0).then((reward) => {
       if (!reward) return
@@ -133,6 +135,20 @@ export function Quiz({
     if (next.length === questions.length) {
       onFinish?.(next.filter((a) => a.correct).length, questions.length)
     }
+  }
+
+  function choose(id: string) {
+    if (!multiple) setSelected([id])
+    else setSelected(response.includes(id) ? response.filter((r) => r !== id) : [...response, id])
+  }
+
+  function wrong() {
+    if (question.slots) return `Not quite. ${rightParts(question, response)} of ${question.slots.length} parts are right.`
+    const ids = correctIds(question)
+    const letters = order.flatMap((id, i) => (ids.includes(id) ? LETTERS[i] : []))
+    return letters.length === 1
+      ? `Wrong. The correct answer is ${letters[0]}.`
+      : `Wrong. The correct answers are ${letters.slice(0, -1).join(', ')} and ${letters.at(-1)}.`
   }
 
   function goNext() {
@@ -190,15 +206,26 @@ export function Quiz({
 
       <Markdown className="fs-6 question">{question.question}</Markdown>
 
-      <fieldset className="list-group mt-3" disabled={Boolean(attempt)}>
-        <legend className="visually-hidden">Choose one answer</legend>
+      {hint(question) && <p className="small fw-semibold text-body-secondary mt-3 mb-0">{hint(question)}</p>}
+
+      {question.slots ? (
+        <Slots
+          key={question.id}
+          question={question}
+          tokens={order}
+          response={response}
+          done={Boolean(attempt)}
+          onChange={setSelected}
+        />
+      ) : <fieldset className="list-group mt-3" disabled={Boolean(attempt)}>
+        <legend className="visually-hidden">{hint(question) ?? 'Choose one answer'}</legend>
         {order.map((id, i) => {
           const answer = byId.get(id)!
-          const chosen = (attempt?.chosenId ?? selected) === id
+          const chosen = response.includes(id)
           let variant = ''
           if (attempt) {
             if (answer.correct) variant = 'list-group-item-success'
-            else if (attempt.chosenId === id) variant = 'list-group-item-danger'
+            else if (chosen) variant = 'list-group-item-danger'
             else variant = 'opacity-75'
           } else if (chosen) variant = 'active'
           return (
@@ -208,11 +235,11 @@ export function Quiz({
             >
               <input
                 className="visually-hidden option__input"
-                type="radio"
+                type={multiple ? 'checkbox' : 'radio'}
                 name={`q-${question.id}`}
                 value={id}
                 checked={chosen}
-                onChange={() => setSelected(id)}
+                onChange={() => choose(id)}
               />
               <span className="badge rounded-pill text-bg-secondary option__letter">
                 {LETTERS[i]}
@@ -221,7 +248,7 @@ export function Quiz({
             </label>
           )
         })}
-      </fieldset>
+      </fieldset>}
 
       {attempt && (
         <div
@@ -230,13 +257,13 @@ export function Quiz({
         >
           {attempt.correct
             ? 'Correct. Don\'t get smug, read the explanation anyway.'
-            : `Wrong. The correct answer is ${correctLetter}.`}
+            : wrong()}
           {Boolean(attempt.points) && <div className="small">+{attempt.points} points{(attempt.times ?? 1) > 1 && ` (combo x${attempt.times})`}</div>}
         </div>
       )}
 
       {attempt && showReview && (
-        <AnswerReview question={question} answerOrder={order} chosenId={attempt.chosenId} />
+        <AnswerReview question={question} answerOrder={order} response={responseOf(attempt)} />
       )}
 
       <div className="d-grid d-sm-flex gap-2 mt-3">
@@ -244,7 +271,7 @@ export function Quiz({
           <button
             type="button"
             className="btn btn-primary btn-lg flex-sm-fill"
-            disabled={!selected}
+            disabled={!isComplete(question, response)}
             onClick={submit}
           >
             Check
@@ -314,7 +341,7 @@ function Summary({ title, questions, attempts, orders, onRestart }: SummaryProps
                 <Markdown className="flex-grow-1 min-w-0 summary-item__q">{q.question}</Markdown>
               </summary>
               <div className="card-body pt-0">
-                <AnswerReview question={q} answerOrder={orders[q.id]} chosenId={attempt.chosenId} />
+                <AnswerReview question={q} answerOrder={orders[q.id]} response={responseOf(attempt)} />
               </div>
             </details>
           )

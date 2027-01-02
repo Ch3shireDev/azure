@@ -692,3 +692,214 @@ questions:
       A **partial index** only contains rows that satisfy its `WHERE` clause. The planner uses it only when it can prove the query's predicate implies the index predicate, so in practice use **exactly the same condition**.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#partial-indexes)
 
       Partial vector indexes are a good fix for the post-filtering problem when a filter value is fixed and frequent (one index per category or per status).[^](https://github.com/pgvector/pgvector/tree/v0.8.7#filtering) Combine with the usual rules: matching operator, ascending order, `LIMIT`.
+  - id: pg-prepared-rag
+    kind: yesno
+    difficulty: medium
+    article: pgvector#metadata-filtering-in-rag
+    docs: https://learn.microsoft.com/azure/postgresql/azure-ai/generative-ai-azure-openai
+    question: |-
+      A support assistant on Azure Database for PostgreSQL retrieves manual fragments with this prepared statement:
+
+      ```sql
+      PREPARE find_manual(text, text, text) AS
+      WITH q AS (
+        SELECT azure_openai.create_embeddings('embed-small', $1)::vector AS v
+      )
+      SELECT m.id, m.body
+      FROM manuals AS m, q
+      WHERE m.product = $2
+        AND m.lang = $3
+        AND m.status = 'current'
+      ORDER BY m.embedding <=> q.v
+      LIMIT 8;
+      ```
+
+      Is each statement true?
+    slots:
+      - label: Calling it with a different product, but the same question, embeds the same text again.
+        answer: Yes
+        why: Only `$1` goes into `create_embeddings`. The product is `$2`, and it is used only in the filter.
+      - label: If the closest fragment is in German, a call with `lang = 'en'` can still return it.
+        answer: No
+        why: "`WHERE` decides which rows are allowed at all. Distance only sorts the rows that passed, so being close does not help."
+      - label: A call can return fewer than eight rows.
+        answer: Yes
+        why: "`LIMIT 8` is a maximum. If only three current fragments match the product and language, you get three."
+    explanation: |-
+      This is RAG with a metadata filter in one SQL statement. `azure_openai.create_embeddings(deployment_name, input)` embeds the question inside the database[^](https://learn.microsoft.com/azure/postgresql/azure-ai/generative-ai-azure-openai), `WHERE` limits the candidates, `ORDER BY ... <=>` sorts them by cosine distance, and `LIMIT` cuts the list.
+
+      Filters are also how you keep documents of other products, languages or tenants out of the prompt: a vector distance is never an access rule.
+  - id: pg-composite-btree
+    kind: drag
+    difficulty: medium
+    article: pgvector#composite-b-tree-indexes
+    docs: https://www.postgresql.org/docs/current/indexes-multicolumn.html
+    question: |-
+      The table `tickets` has 12 million rows. This query does a sequential scan followed by a sort:
+
+      ```sql
+      SELECT t.id, c.name, t.created_at
+      FROM tickets AS t
+      JOIN customers AS c ON c.id = t.customer_id
+      WHERE t.queue = $1
+        AND t.created_at >= $2
+      ORDER BY t.created_at
+      LIMIT 100;
+      ```
+
+      Create **one index** that serves both filters and makes the sort unnecessary.
+    template: |-
+      ```sql
+      CREATE INDEX tickets_list_idx
+      ON tickets ({{1}}, {{2}});
+      ```
+    tokens: [id, queue, created_at, customer_id]
+    slots:
+      - label: Leading column
+        answer: queue
+        why: The query compares it with `=`, so the index jumps straight to one contiguous part, in which the rows are ordered by the next column.
+      - label: Second column
+        answer: created_at
+        why: Inside one queue the entries are already sorted by time, so the range is one continuous read and `ORDER BY` needs no sort.
+    explanation: |-
+      Rule of thumb for B-tree indexes: **equality first, then range and sort**. PostgreSQL limits the scanned part of the index by the equality conditions on the leading columns plus the inequality on the first column without one.[^](https://www.postgresql.org/docs/current/indexes-multicolumn.html)
+
+      Because the entries of one queue are sorted by `created_at`, the first 100 rows can be read directly, without sorting everything first.[^](https://www.postgresql.org/docs/current/indexes-ordering.html)
+
+      With the columns reversed, the index would have to read all queues from `$2` onwards. `customer_id` serves the join, where the lookup goes to `customers.id`, and `id` is only returned.
+  - id: pg-junction-table
+    kind: dropdown
+    difficulty: easy
+    article: pgvector#many-to-many-relationships
+    docs: https://learn.microsoft.com/training/modules/build-query-azure-database-postgresql/4-create-manage-schemas
+    question: |-
+      A document can have many topics, and a topic can belong to many documents. Deleting a **document** must remove its topic assignments, but never the topics themselves.
+
+      How should you model this in Azure Database for PostgreSQL?
+    slots:
+      - label: Where are the assignments stored?
+        options:
+          - a topic_id column in documents
+          - a document_id column in topics
+          - a document_topics table with both ids
+        answer: a document_topics table with both ids
+        why: A single foreign key column holds one value per row, so it can only model one-to-many. Many-to-many needs a junction table.
+      - label: Which rule removes them?
+        options:
+          - ON DELETE CASCADE on the document_id foreign key
+          - ON DELETE CASCADE on the topic_id foreign key
+          - ON DELETE RESTRICT on the document_id foreign key
+        answer: ON DELETE CASCADE on the document_id foreign key
+        why: The rule works when the **referenced** row, here the document, is deleted. On `topic_id` it would react to deleting a topic, and `RESTRICT` would block the delete.
+    explanation: |-
+      Many-to-many relationships need a **junction table** that references both sides[^](https://learn.microsoft.com/training/modules/build-query-azure-database-postgresql/4-create-manage-schemas):
+
+      ```sql
+      CREATE TABLE document_topics (
+        document_id bigint REFERENCES documents(id) ON DELETE CASCADE,
+        topic_id    bigint REFERENCES topics(id),
+        PRIMARY KEY (document_id, topic_id)
+      );
+      ```
+
+      The cascade removes the **referencing** rows, so only the assignments disappear. The topic is on the other side of its own foreign key and stays.
+  - id: pg-work-mem-budget
+    kind: dropdown
+    difficulty: hard
+    article: pgvector#memory-for-each-operation
+    docs: https://learn.microsoft.com/azure/postgresql/parameters/parameters-resource-usage-memory
+    question: |-
+      At peak, **80 sessions** run a recommendation query at the same time, and each query can use **two** `work_mem` allocations at once. You can spend at most **48 GB** of memory on them. All stored and query embeddings are **normalized to length 1**.
+
+      Give each operation as much memory as the budget allows, and keep the cosine ranking at the lowest cost per comparison.
+    template: |-
+      ```sql
+      SET work_mem = {{1}};
+
+      SELECT id FROM products
+      ORDER BY embedding {{2}} $1
+      LIMIT 20;
+      ```
+    slots:
+      - label: Memory per operation
+        options: ["'128MB'", "'256MB'", "'512MB'"]
+        answer: "'256MB'"
+        why: "80 × 2 × 256 MB = 40 GB, which fits. `512MB` could need 80 GB, and `128MB` leaves more than half of the budget unused."
+      - label: Distance operator
+        options: ["<->", "<#>", "<=>"]
+        answer: "<#>"
+        why: For vectors of length 1, the inner product gives the same order as cosine distance and needs less work per comparison.
+    explanation: |-
+      `work_mem` is **not** a limit per server or per connection. Each sort or hash operation can take its own chunk, and so can each parallel worker.[^](https://learn.microsoft.com/azure/postgresql/parameters/parameters-resource-usage-memory) Multiply it by the number of sessions and operations before you raise it:
+
+      `80 sessions × 2 operations × 256 MB = 40 GB`
+
+      For normalized vectors Microsoft recommends the inner product `<#>` for best performance.[^](https://learn.microsoft.com/azure/postgresql/extensions/how-to-optimize-performance-pgvector#performance) If the query should use a vector index, build it with `vector_ip_ops`, because an index serves only its own operator.
+  - id: pg-tls-verify-full
+    kind: dropdown
+    difficulty: medium
+    article: pgvector#verifying-the-server-certificate
+    docs: https://learn.microsoft.com/azure/postgresql/security/security-tls-how-to-connect
+    question: |-
+      A Python service connects to Azure Database for PostgreSQL. The trusted root certificates are in `/etc/ssl/azure-pg.pem`.
+
+      The connection must be refused if the server certificate is not trusted **or** was issued for a different host name.
+    template: |-
+      ```python
+      conn = psycopg.connect(
+          host="pg-rag.postgres.database.azure.com",
+          dbname="rag",
+          user="rag_app",
+          password=password,
+          sslmode={{1}},
+          {{2}}="/etc/ssl/azure-pg.pem",
+      )
+      ```
+    slots:
+      - label: Verification mode
+        options: ['"prefer"', '"require"', '"verify-ca"', '"verify-full"']
+        answer: '"verify-full"'
+        why: It checks the certificate against the trusted roots and also compares the host name. `verify-ca` skips the host name, and `require` only encrypts.
+      - label: Parameter with the file
+        options: [sslcert, sslkey, sslrootcert]
+        answer: sslrootcert
+        why: This is the file with the trusted roots. `sslcert` and `sslkey` are the **client's** own certificate and its private key.
+    explanation: |-
+      | `sslmode` | Encrypted | Trusted CA | Host name |
+      |---|---|---|---|
+      | `require` | yes | no | no |
+      | `verify-ca` | yes | yes | no |
+      | **`verify-full`** | yes | yes | **yes** |
+
+      Source: TLS with Azure Database for PostgreSQL.[^](https://learn.microsoft.com/azure/postgresql/security/security-tls-how-to-connect) Encryption alone does not tell you **who** is at the other end. Without the host name check, any certificate from a trusted CA would do.
+  - id: pg-chunk-table
+    kind: dropdown
+    difficulty: easy
+    article: pgvector#data-types
+    docs: https://learn.microsoft.com/training/modules/build-query-azure-database-postgresql/4-create-manage-schemas
+    question: |-
+      You store text chunks with embeddings from a model that returns **1,024 dimensions**. Every source adds its own nested metadata, and queries filter on it, so it must be possible to index it.
+
+      Complete the table.
+    template: |-
+      ```sql
+      CREATE TABLE chunks (
+        id        bigint PRIMARY KEY,
+        body      text NOT NULL,
+        embedding {{1}},
+        metadata  {{2}}
+      );
+      ```
+    slots:
+      - label: Type of the embedding
+        options: [vector(768), vector(1024), vector(1536)]
+        answer: vector(1024)
+        why: The number in the type is the exact number of dimensions. A vector of any other length is rejected on insert.
+      - label: Type of the metadata
+        options: [json, jsonb, text]
+        answer: jsonb
+        why: "`jsonb` is stored in a binary form that supports indexing. `json` and `text` keep the raw text, which has to be parsed for every row."
+    explanation: |-
+      The dimension of the column must match the embedding model, so changing the model usually means a new column and new embeddings for all rows.
+
+      Use `jsonb` when the structure differs between records or is nested: it supports indexing and efficient queries.[^](https://learn.microsoft.com/training/modules/build-query-azure-database-postgresql/4-create-manage-schemas) The usual index is GIN, for example `USING gin (metadata jsonb_path_ops)` for `@>` filters.

@@ -630,3 +630,95 @@ questions:
           Exceptions do not equal failed requests, and a message text filter does not reliably identify the operation. It is also a count, not a rate.
     explanation: |-
       Log alert rules run a query on a schedule and evaluate a **measure** (a column or row count) against a threshold, optionally split by dimensions.[^](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-create-log-alert-rule) Use `bin(timestamp, ...)` aligned with the aggregation granularity, and compute rates with `100.0 * countif(...) / count()`.
+  - id: kql-parse-json
+    kind: dropdown
+    difficulty: medium
+    article: log-analytics-kql#reading-values-from-json
+    docs: https://learn.microsoft.com/kusto/query/parse-json-function
+    question: |-
+      Each row of `AppTraces` has a JSON **string** in `Message`:
+
+      ```json
+      { "deployment": "gpt-chat", "usage": { "outcome": "throttled", "tokens": 812 } }
+      ```
+
+      You need the text columns `Deployment` and `Outcome`, with **one output row for each input row**.
+    template: |-
+      ```kusto
+      AppTraces
+      | {{1}}
+      | extend Deployment = tostring(d.deployment),
+               Outcome = tostring({{2}})
+      ```
+    slots:
+      - label: Turning the text into an object
+        options:
+          - extend d = parse_json(Message)
+          - extend d = pack_array(Message)
+          - mv-expand d = parse_json(Message)
+        answer: extend d = parse_json(Message)
+        why: "`extend` adds a column and keeps the number of rows. `mv-expand` can split a row into several, and `pack_array` only wraps the text in an array."
+      - label: Path to the outcome
+        options: [d.outcome, d.usage.outcome, "d[0].usage.outcome"]
+        answer: d.usage.outcome
+        why: "`outcome` is inside `usage`. The top level is an object, not an array, so `[0]` finds nothing."
+    explanation: |-
+      `parse_json()` turns text into a **dynamic** value[^](https://learn.microsoft.com/kusto/query/parse-json-function), whose properties you read with dots: `d.usage.outcome`. The result is still dynamic, so convert it with `tostring()` or `toint()` before you group or compare.
+
+      A wrong path does not raise an error. You get empty values, so check the path first when a column is blank.
+  - id: kql-sampled-failure-rate
+    kind: drag
+    difficulty: hard
+    article: log-analytics-kql#failure-rate-with-countif
+    docs: https://learn.microsoft.com/azure/azure-monitor/reference/tables/apprequests
+    question: |-
+      Sampling is **turned on**, so one row in `AppRequests` can stand for several requests. You need the estimated real number of requests and the percentage of failed ones, for each operation.
+    template: |-
+      ```kusto
+      AppRequests
+      | where TimeGenerated > ago(1d)
+      | summarize Total = {{1}}, Failed = {{2}} by Name
+      | extend FailedPercent = 100.0 * Failed / Total
+      ```
+    tokens:
+      - count()
+      - sum(ItemCount)
+      - countif(Success == false)
+      - sumif(ItemCount, Success == false)
+      - sumif(ItemCount, Success == true)
+    slots:
+      - label: All requests
+        answer: sum(ItemCount)
+        why: "`ItemCount` says how many requests a row stands for, so the sum is the estimated real number. `count()` counts only the stored rows."
+      - label: Failed requests
+        answer: sumif(ItemCount, Success == false)
+        why: The same sum, limited to the failed rows. With `countif` you would divide stored rows by real requests and get a rate that is too low.
+    explanation: |-
+      `ItemCount` is the number of telemetry items that one sampled row represents.[^](https://learn.microsoft.com/azure/azure-monitor/reference/tables/apprequests) With sampling, always add it up instead of counting rows.
+
+      Use the same unit **above and below the line**. At 20% sampling, `countif(...) / sum(ItemCount)` would show about a fifth of the real failure rate, which looks wonderful until someone calls.
+  - id: kql-pipeline-order
+    kind: order
+    difficulty: medium
+    article: log-analytics-kql#failure-rate-with-countif
+    docs: https://learn.microsoft.com/kusto/query/summarize-operator
+    question: |-
+      Build a query that shows the **five operations with the highest failure rate** in the last day. Put its lines in the right order.
+    steps:
+      - text: "`requests`"
+        why: A query starts with the table that the data comes from.
+      - text: "`| where timestamp > ago(1d)`"
+        why: The filter must come before `summarize`, because afterwards there is no `timestamp` column any more.
+      - text: "`| summarize total = count(), failed = countif(success == false) by name`"
+        why: This leaves one row for each operation, with the two numbers needed for the rate.
+      - text: "`| extend rate = 100.0 * failed / total`"
+        why: It uses `failed` and `total`, which exist only after `summarize`.
+      - text: "`| top 5 by rate desc`"
+        why: It sorts by `rate`, so the column must already be there.
+    extra:
+      - text: "`| project timestamp, name`"
+        why: It would remove `success`, which the next steps need. `summarize` already returns only the columns you ask for.
+    explanation: |-
+      A KQL query is a **pipeline**: every line gets only what the previous one returned. So ask of each line which columns it needs, and where they come from.
+
+      `summarize` returns only the grouping columns and the aggregates[^](https://learn.microsoft.com/kusto/query/summarize-operator); everything else is gone. Filtering early is also faster, because fewer rows go through the rest of the query.

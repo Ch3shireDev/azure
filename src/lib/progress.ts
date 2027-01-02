@@ -19,7 +19,18 @@ export interface QuizSession {
   questionIds: string[]
   orders: Record<string, string[]>
   index: number
-  attempts: { questionId: string; chosenId: string; correct: boolean; points?: number; times?: number }[]
+  attempts: Attempt[]
+}
+
+export interface Attempt {
+  questionId: string
+  /** Chosen answer ids, or the value of every slot. */
+  response?: string[]
+  /** Runs saved before there were other kinds of questions have this instead. */
+  chosenId?: string
+  correct: boolean
+  points?: number
+  times?: number
 }
 
 function read<T>(key: string, fallback: T): T {

@@ -26,6 +26,10 @@ contosoai.azurecr.io / rag-api : 1.4.0
 
 Use the full reference in Kubernetes manifests, App Service and Container Apps. `rag-api:1.4.0` on its own means Docker Hub, and a portal or `management.azure.com` address is never an image reference.
 
+### Repository namespaces
+
+One registry can serve many teams. Give each a **namespace**, a prefix with slashes: `chat/api`, `billing/invoices/worker`.[^](https://learn.microsoft.com/azure/container-registry/container-registry-best-practices#repository-namespaces) The registry still manages every repository on its own.
+
 ## Service tiers
 
 | | Basic | Standard | Premium |
@@ -136,6 +140,12 @@ az acr build --registry contosoai --image rag-api:1.4.0 .
 
 The CLI uploads the current directory as build context, ACR builds the image in Azure and pushes it. Neither your laptop nor the CI agent needs Docker.[^](https://learn.microsoft.com/azure/container-registry/container-registry-tasks-overview#quick-tasks) The final `.` is the context and is easy to forget.
 
+The last argument is the **build context**, the folder that is uploaded. `--file` is relative to **that folder**, not to the directory you are in[^](https://learn.microsoft.com/cli/azure/acr#az-acr-build), and `COPY` cannot reach outside it:
+
+```bash
+az acr build -r contosoai -t api:1.0 --file docker/Dockerfile ./api
+```
+
 ### Automatic triggers
 
 `az acr task create` defines a reusable task. It can start on:
@@ -216,7 +226,7 @@ A **tag** is a movable label: pushing `1.4.0` again silently points it at new co
 contosoai.azurecr.io/rag-api@sha256:9f2c...
 ```
 
-"Exactly the bytes that passed testing" means **deploy by digest**. Use stable tags (`3.12-slim`) for base images that receive patches, and unique tags (build ID, commit SHA) for deployments.[^](https://learn.microsoft.com/azure/container-registry/container-registry-image-tag-version) `latest` guarantees nothing.
+"Exactly the bytes that passed testing" means **deploy by digest**. Use stable tags (`3.12-slim`) for base images that receive patches, and unique tags for deployments. A **build ID** is the best one: a commit SHA repeats when a base image update rebuilds the same commit.[^](https://learn.microsoft.com/azure/container-registry/container-registry-image-tag-version) `latest` guarantees nothing.
 
 ### Locking images
 
@@ -225,7 +235,7 @@ az acr repository update --name contosoai --image rag-api:1.4.0 \
   --write-enabled false --delete-enabled false
 ```
 
-`--write-enabled false` blocks overwriting, `--delete-enabled false` blocks deletion.[^](https://learn.microsoft.com/azure/container-registry/container-registry-image-lock) Locking one **image** leaves the repository open for new tags; locking the **repository** does not.
+`--write-enabled false` blocks overwriting, and either of the two blocks deletion.[^](https://learn.microsoft.com/azure/container-registry/container-registry-image-lock) Locking one **image** leaves the repository open for new tags; locking the **repository** does not.
 
 ## Cleaning up images
 

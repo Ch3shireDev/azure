@@ -609,3 +609,100 @@ questions:
       - `WEBSITE_SWAP_WARMUP_PING_STATUSES`: the status codes that count as success, for example `200,202`.[^](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#specify-custom-warm-up)
 
       Windows apps can also use `applicationInitialization` in `web.config`.
+  - id: appservice-load-certificates
+    difficulty: medium
+    article: app-service#certificates-in-application-code
+    docs: https://learn.microsoft.com/azure/app-service/configure-ssl-certificate-in-code
+    question: |-
+      A web app in a **Windows custom container** on App Service signs requests with a client certificate that you have uploaded to the app. The code cannot find the certificate.
+
+      Which app setting makes it available to the code?
+    answers:
+      - id: a
+        text: "`WEBSITE_PRIVATE_CERTS_PATH`"
+        why: App Service sets this variable itself. It tells your code where the certificates with private keys are, but loads none.
+      - id: b
+        text: "`WEBSITE_LOAD_CERTIFICATES`"
+        correct: true
+        why: You list the thumbprints, or `*` for all, and App Service makes those certificates available as files in the container.
+      - id: c
+        text: "`WEBSITE_PUBLIC_CERTS_PATH`"
+        why: App Service sets it to the folder with public certificates. It does not choose what is put there.
+      - id: d
+        text: "`WEBSITE_ROOT_CERTS_PATH`"
+        why: This is another path provided by App Service, for root certificates. Changing it would not expose your certificate.
+    explanation: |-
+      An uploaded certificate is invisible to the code until you add its thumbprint to **`WEBSITE_LOAD_CERTIFICATES`**[^](https://learn.microsoft.com/azure/app-service/configure-ssl-certificate-in-code#make-the-certificate-accessible):
+
+      ```bash
+      az webapp config appsettings set -n web-ai -g rg-ai \
+        --settings WEBSITE_LOAD_CERTIFICATES=<thumbprint>
+      ```
+
+      In containers the certificates appear as **files** named after the thumbprint: in `C:\appservice\certificates` on Windows and in `/var/ssl` on Linux. In Windows containers the `WEBSITE_*_CERTS_PATH` variables hold the paths, so you don't have to hard-code them.[^](https://learn.microsoft.com/azure/app-service/configure-ssl-certificate-in-code#load-certificates-in-linuxwindows-containers)
+  - id: appservice-kv-identity-cli
+    kind: dropdown
+    difficulty: hard
+    article: app-service#references-with-a-user-assigned-identity
+    docs: https://learn.microsoft.com/azure/app-service/app-service-key-vault-references
+    question: |-
+      The web app `web-ai` has a system-assigned identity and a user-assigned identity `id-ai`. Only **`id-ai`** may read secrets in the vault `kv-ai`.
+
+      The container must get the secret `search-key` in the variable `SEARCH_KEY`, and it must follow **newer versions** after a rotation.
+    template: |-
+      ```bash
+      ID=$(az identity show -g rg-ai -n id-ai --query id -o tsv)
+      REF='@Microsoft.KeyVault(VaultName=kv-ai;SecretName=search-key)'
+      PINNED='@Microsoft.KeyVault(VaultName=kv-ai;SecretName=search-key;SecretVersion=4f1c...)'
+      URL='https://kv-ai.vault.azure.net/secrets/search-key'
+
+      az webapp update -g rg-ai -n web-ai \
+        --set keyVaultReferenceIdentity={{1}}
+      az webapp config appsettings set -g rg-ai -n web-ai \
+        --settings SEARCH_KEY="{{2}}"
+      ```
+    slots:
+      - label: Identity
+        options: [$ID, id-ai, SystemAssigned]
+        answer: $ID
+        why: The property needs the full **resource ID** of the identity, not its name. `SystemAssigned` would use the identity without access to the vault.
+      - label: Value of the setting
+        options: [$PINNED, $REF, $URL]
+        answer: $REF
+        why: A reference without a version follows the newest one. `$PINNED` stays on one version, and a plain URL is passed to the app as text.
+    explanation: |-
+      Key Vault references use the **system-assigned** identity unless `keyVaultReferenceIdentity` is set to the resource ID of a user-assigned one.[^](https://learn.microsoft.com/azure/app-service/app-service-key-vault-references#access-vaults-with-a-user-assigned-identity) The setting applies to all references in the app.
+
+      A reference without a version picks up a rotated secret **within 24 hours**, or right after a configuration change, which restarts the app.[^](https://learn.microsoft.com/azure/app-service/app-service-key-vault-references#understand-rotation)
+  - id: appservice-container-set
+    kind: yesno
+    difficulty: medium
+    article: app-service#continuous-deployment
+    docs: https://learn.microsoft.com/cli/azure/webapp/config/container
+    question: |-
+      The web app `web-ai` has a slot named `staging`. You run:
+
+      ```bash
+      az webapp config container set -g rg-ai -n web-ai \
+        --container-image-name contosoai.azurecr.io/chat:3.1.0
+      ```
+
+      Is each statement true?
+    slots:
+      - label: The command changes the image of the `staging` slot.
+        answer: No
+        why: Without `--slot` the command works on the production slot. For staging you would add `--slot staging`.
+      - label: The web app must already exist.
+        answer: Yes
+        why: The command changes the container settings of an existing app. A new app is created with `az webapp create`.
+      - label: After a push of `chat:3.2.0`, the app will deploy it on its own.
+        answer: No
+        why: The app stays on `3.1.0`. This command sets one image and does not turn on continuous deployment, which would not follow a different tag anyway.
+    explanation: |-
+      `az webapp config container set` sets the container settings of an **existing** web app, in the **production** slot unless you name another one.[^](https://learn.microsoft.com/cli/azure/webapp/config/container#az-webapp-config-container-set) That makes it easy to release to production by accident.
+
+      Continuous deployment is a separate switch[^](https://learn.microsoft.com/cli/azure/webapp/deployment/container#az-webapp-deployment-container-config):
+
+      ```bash
+      az webapp deployment container config -g rg-ai -n web-ai --enable-cd true
+      ```

@@ -132,6 +132,10 @@ key = client.get_secret("OpenAIKey").value
 
 `get_secret` returns an object, and the text is in **`.value`**.[^](https://learn.microsoft.com/azure/key-vault/secrets/quick-create-python) There are separate packages for each type: `azure-keyvault-secrets`, `azure-keyvault-keys`, `azure-keyvault-certificates`.
 
+### Secrets from the command line
+
+`az keyvault secret show -n OpenAIKey --vault-name kv-ai --query value -o tsv` prints the value.[^](https://learn.microsoft.com/cli/azure/keyvault/secret#az-keyvault-secret-show) `list` shows only names and attributes, and `recover` brings back a deleted secret.
+
 ### Caching and throttling
 
 A vault allows **4,000 transactions such as secret reads per 10 seconds** per region, shared by all its clients.[^](https://learn.microsoft.com/azure/key-vault/general/service-limits#secrets-managed-storage-account-keys-and-vault-transactions) Calling `get_secret` on every request ends in **HTTP 429**. Read secrets at startup, **cache** them in memory and refresh periodically. Back off exponentially on 429.[^](https://learn.microsoft.com/azure/key-vault/general/overview-throttling#how-to-throttle-your-app-in-response-to-service-limits) A Premium vault does not raise this limit for secrets.
@@ -152,6 +156,8 @@ Key Vault publishes `SecretNearExpiry` to Event Grid **30 days** before expiry a
 **Keys** have built-in rotation: a **rotation policy** with a *rotate* action, for example every 90 days (`az keyvault key rotation-policy update`).[^](https://learn.microsoft.com/azure/key-vault/keys/how-to-configure-key-rotation) Services that reference the key without a version pick up the new one.
 
 **Secrets** have no such policy, because Key Vault does not know how to change the password in the other system. The pattern: `SecretNearExpiry` → Event Grid → Function → new credential → new secret version.[^](https://learn.microsoft.com/azure/key-vault/secrets/tutorial-rotation)
+
+To get a new version **now**, run `az keyvault key rotate`.[^](https://learn.microsoft.com/cli/azure/keyvault/key#az-keyvault-key-rotate) `rotation-policy update` only changes the schedule.
 
 ### Two credentials for zero downtime
 

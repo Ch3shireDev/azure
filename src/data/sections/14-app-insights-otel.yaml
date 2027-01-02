@@ -620,3 +620,109 @@ questions:
       | join kind=inner (dependencies) on $left.id == $right.operation_ParentId
       | project name, duration, dependency = name1, depDuration = duration1
       ```
+  - id: ai-leaf-span
+    difficulty: easy
+    article: app-insights-otel#correlation-fields
+    docs: https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete
+    question: |-
+      A slow request produced this trace:
+
+      | Span | ID | Parent | Duration |
+      |---|---|---|---|
+      | `POST /ask` | s1 | – | 9.2 s |
+      | `retrieve` | s2 | s1 | 2.1 s |
+      | `vector_query` | s3 | s2 | 1.8 s |
+      | `answer` | s4 | s1 | 6.7 s |
+      | `load_prompt` | s5 | s4 | 0.2 s |
+      | `call_model` | s6 | s4 | 6.3 s |
+
+      You are looking for the **longest span that has no child spans**. Which one is it?
+    answers:
+      - id: a
+        text: "`answer`"
+        why: It has two children, `load_prompt` and `call_model`, so most of its 6.7 s is time spent in them.
+      - id: b
+        text: "`call_model`"
+        correct: true
+        why: Its ID, s6, is nobody's parent, and 6.3 s is the longest time among the spans without children.
+      - id: c
+        text: "`vector_query`"
+        why: It has no children either, but it took 1.8 s, which is much less than `call_model`.
+      - id: d
+        text: "`POST /ask`"
+        why: This is the root. It is always the longest, because it contains everything else.
+    explanation: |-
+      A span without children is one whose ID does not appear in the **Parent** column: `vector_query`, `load_prompt` and `call_model`. These are the places where the time is really spent. Longer spans above them mostly **wait** for their children.
+
+      In Application Insights the parent is stored in `operation_ParentId`, and the whole trace shares one `operation_Id`.[^](https://learn.microsoft.com/azure/azure-monitor/app/data-model-complete#context)
+  - id: ai-resource-attributes
+    kind: drag
+    difficulty: hard
+    article: app-insights-otel#naming-your-services
+    docs: https://learn.microsoft.com/azure/azure-functions/opentelemetry-howto
+    question: |-
+      Four function apps send telemetry to one Application Insights resource: `fa-chat-stg`, `fa-chat-prod`, `fa-rank-stg` and `fa-rank-prod`. The Application Map shows four nodes.
+
+      You want **two nodes**, chat and rank, and the possibility to filter traces by staging or production.
+
+      Which resource attribute should you set for each goal?
+    tokens:
+      - "`service.name`"
+      - "`deployment.environment.name`"
+      - "`cloud.region`"
+      - "`faas.name`"
+      - "`service.instance.id`"
+    slots:
+      - label: One node for both chat apps
+        answer: "`service.name`"
+        why: It becomes the Cloud Role Name, which the map uses for grouping. Both chat apps get the same value, for example `chat`.
+      - label: Filtering by staging or production
+        answer: "`deployment.environment.name`"
+        why: It is the standard attribute for the environment, and it does not split a service into two.
+    explanation: |-
+      By default `service.name` is the name of the function app, which is why every app has its own node. Override it, for example with `OTEL_SERVICE_NAME`, when you want **one stable node** across slots or environments.[^](https://learn.microsoft.com/azure/azure-functions/opentelemetry-howto)
+
+      `deployment.environment.name` describes the environment. Apps with the same `service.name` in staging and production still count as the same service.[^](https://opentelemetry.io/docs/specs/semconv/resource/deployment-environment/)
+
+      The others describe something else: the region, a single function, or a single running instance.
+  - id: ai-handled-exception-status
+    kind: dropdown
+    difficulty: medium
+    article: app-insights-otel#recording-handled-exceptions
+    docs: https://opentelemetry.io/docs/languages/python/instrumentation/
+    question: |-
+      When the reranker fails, the code below returns the original order, so users get an answer. In Application Insights these spans look **successful** and have **no exception details**.
+
+      Record the failure without changing what users get.
+    template: |-
+      ```python
+      with tracer.start_as_current_span("rerank") as span:
+          try:
+              return rerank(results)
+          except RerankError as e:
+              {{1}}
+              {{2}}
+              return results
+      ```
+    slots:
+      - label: Exception details
+        options:
+          - span.add_event("exception")
+          - span.record_exception(e)
+          - span.update_name(str(e))
+        answer: span.record_exception(e)
+        why: It saves the type, message and stack trace. An event with only a name has none of these, and a new name just confuses your charts.
+      - label: Result of the span
+        options:
+          - span.set_attribute("status", "error")
+          - span.set_status(Status(StatusCode.OK))
+          - span.set_status(Status(StatusCode.ERROR))
+        answer: span.set_status(Status(StatusCode.ERROR))
+        why: Only the span status marks the span as failed. An attribute called `status` is just text that you made up.
+    explanation: |-
+      An exception that **leaves** the `with` block is recorded automatically. One that you **catch** inside is not, so you have to do both things yourself[^](https://opentelemetry.io/docs/languages/python/instrumentation/#record-exceptions-in-spans):
+
+      - `record_exception(e)` stores the details, but does **not** change the status,
+      - `set_status(Status(StatusCode.ERROR))` marks the span as failed.
+
+      Exceptions caught by your code are not normally reported.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-add-modify#add-custom-exceptions)

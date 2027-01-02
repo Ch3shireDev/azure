@@ -37,6 +37,10 @@ The answer is **Container Apps**. The two can also be combined: Container Apps c
 
 **Azure Spring Apps** still appears in older questions. It hosts only Java Spring applications and will be retired on March 31, 2028, with Container Apps as a recommended replacement[^](https://learn.microsoft.com/azure/spring-apps/basic-standard/retirement-announcement).
 
+### From source code to a running app
+
+`az containerapp up --source .` builds the image from the `Dockerfile`, pushes it, creates the missing resources and deploys the app.[^](https://learn.microsoft.com/azure/container-apps/quickstart-code-to-cloud) `az containerapp create --image` needs an image that is already in a registry.
+
 ## Environments
 
 The hierarchy is **environment → container app → revision → replica**.
@@ -56,6 +60,8 @@ An environment is a **secure boundary**[^](https://learn.microsoft.com/azure/con
 Whether "external" means the public internet also depends on the environment. In an **internal environment**, an app with external ingress is reachable from the virtual network but not from the internet.[^](https://learn.microsoft.com/azure/container-apps/ingress-overview#external-and-internal-ingress)
 
 Set `targetPort` to the port the container listens on. HTTP requests time out after **240 seconds**.[^](https://learn.microsoft.com/azure/container-apps/ingress-overview#http)
+
+The **target port** is the port your container listens on. Callers use 443, whatever the target port is.[^](https://learn.microsoft.com/azure/container-apps/ingress-how-to)
 
 ### Calling another app by name
 
@@ -161,6 +167,8 @@ az containerapp revision set-mode -n rag-api -g rg-ai --mode multiple
 az containerapp ingress traffic set -n rag-api -g rg-ai \
   --revision-weight rag-api--v1=90 rag-api--v2=10
 ```
+
+For a safe canary, first give **100% to the current revision by name**, then deploy, then move the weights.[^](https://learn.microsoft.com/azure/container-apps/blue-green-deployment) A rule for the *latest* revision would send everyone to the new one.
 
 Rolling back is another weight change, with no new deployment. Two separate apps or replica counts do not give you a controlled 10%.
 

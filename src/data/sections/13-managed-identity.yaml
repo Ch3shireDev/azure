@@ -584,3 +584,28 @@ questions:
           Identities belong to the original tenant. After a transfer you must disable and re-enable system-assigned identities, recreate user-assigned ones, and reassign roles.
     explanation: |-
       Managed identities are Entra objects in a specific tenant. Moving a subscription to another directory breaks them, and Azure RBAC role assignments are deleted during the transfer. Plan to recreate identities and role assignments afterwards.[^](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/managed-identities-faq#will-managed-identities-be-recreated-automatically-if-i-move-a-subscription-to-another-directory)
+  - id: mi-first-pull-order
+    kind: order
+    difficulty: medium
+    article: managed-identity#the-first-deployment-problem
+    docs: https://learn.microsoft.com/azure/container-apps/managed-identity-image-pull
+    question: |-
+      A script creates a new container app with an image from a **private** Azure Container Registry. The **first** deployment must succeed, with no registry password.
+
+      In what order should the script act?
+    steps:
+      - text: Create a user-assigned managed identity
+        why: It exists on its own, before any app, so it can get permissions in advance.
+      - text: Give the identity the `AcrPull` role on the registry
+        why: The image is pulled while the app is being created, so the permission must be there first.
+      - text: Create the container app with this identity and the private image
+        why: The app starts with an identity that can already pull, so the first revision works.
+    extra:
+      - text: Create the container app with a system-assigned identity and the private image
+        why: That identity appears together with the app, so it cannot have `AcrPull` at the moment of the first pull.
+      - text: Turn on the admin user of the registry
+        why: This would mean a shared user name and password, which the task forbids.
+    explanation: |-
+      To start directly with a private image, Microsoft gives these steps: create the user-assigned identity, give it `acrpull`, create the app with both.[^](https://learn.microsoft.com/azure/container-apps/managed-identity-image-pull)
+
+      A **system-assigned** identity has a chicken-and-egg problem: it does not exist before the app, and the app needs it in order to start. Role assignments may also take a few minutes to work, so a script should retry or wait after the second step.

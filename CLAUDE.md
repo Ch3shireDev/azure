@@ -35,7 +35,15 @@ The app lives at https://azure.koko.edu.pl/ (custom domain in the repo's Pages s
 
 - **Everything in English**: UI, questions, explanations. (The owner chats in Polish; the app is English.)
 - 15 sections = the 15 services from the AI-200 study plan, grouped into 4 domains (`src/lib/domains.ts`, weights from the official study guide). One file per section, `order` 1–15.
-- Each section: exactly **20 questions** (aim for 6 easy / 8 medium / 6 hard; tests require ≥4 of each), 300 total; each question: **4 answers, exactly one `correct: true`**, every answer has a `why` (why it is right/wrong), plus a broader `explanation`. All fields are Markdown.
+- Each section: at least **20 questions** (tests require ≥4 easy, medium and hard); each question without `kind`: **4 answers, exactly one `correct: true`**, every answer has a `why` (why it is right/wrong), plus a broader `explanation`. All fields are Markdown.
+- **Kinds** (`kind`, default `single`; logic in `src/lib/answers.ts`, screens in `src/components/Slots.tsx`). Scoring is all or nothing, so Koko still gets one `hit`.
+  - `multiple`: 4 `answers`, two of them correct; the question says how many.
+  - `dropdown`: `slots` with `label`, `options`, `answer`, `why`. Optional `template` (code) with `{{1}}`, `{{2}}`...
+  - `yesno`: `slots` with a statement as `label` and `answer: Yes` or `No`.
+  - `drag`: `tokens` (a value may fit several slots or none) and `slots` without `options`; `template` is optional.
+  - `order` (experimental): `steps` in the right order and `extra` steps that don't belong, each with `text` and `why`. Only one order may be correct.
+  - With a `template`, values are plain code, without backticks.
+- The 43 questions with the newer kinds or topics come from a practice test of the owner (January 2027). They test the same knowledge, but with our own scenarios and wording: never paste questions from other publishers.
 - Every question has `difficulty: easy|medium|hard`, `article`: `<article-id>#<heading-slug>` (in-app, GitHub-style slug; tests check the heading exists), shown as "Read article" before answering, and `docs`: an `https://` URL, usually Microsoft Learn, shown only inside the explanation. Questions are sorted easy → hard at load time.
 - Quote plain YAML scalars that contain `: ` or start with a backtick; prefer `|-` blocks for anything long.
 - Answer order is shuffled at runtime (`src/lib/shuffle.ts`); the YAML order is only used in review mode.

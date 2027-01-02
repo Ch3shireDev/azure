@@ -118,7 +118,7 @@ Fix: the **async request-reply** pattern. Return `202 Accepted` with a status UR
 | Trigger | Typical use | Notes |
 |---|---|---|
 | HTTP | APIs, webhooks | `auth_level`: `ANONYMOUS`, `FUNCTION`, `ADMIN` |
-| Timer | scheduled jobs | NCRONTAB with **six** fields[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-timer#ncrontab-expressions): `0 */5 * * * *` = every 5 minutes |
+| Timer | scheduled jobs | NCRONTAB with **six** fields[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-timer#ncrontab-expressions): `0 */5 * * * *` = every 5 minutes; days of the week start with 0 = Sunday |
 | Service Bus | reliable messaging | peek-lock; completes on success, abandons on exception |
 | Storage queue | simple queues | poison messages go to `<queue>-poison` after 5 attempts[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-storage-queue-trigger) |
 | Blob | new or changed blobs | use `source = EventGrid` (required on Flex) |
@@ -126,7 +126,7 @@ Fix: the **async request-reply** pattern. Return `202 Accepted` with a status UR
 | Event Hubs | telemetry streams | checkpoints per partition |
 | Cosmos DB | change feed | needs a **lease container** |
 
-With `auth_level=FUNCTION`, the caller sends a function key in the `x-functions-key` header or the `code` query parameter. `ADMIN` requires the master key.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger#api-key-authorization)[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger#http-auth)
+With `auth_level=FUNCTION`, the caller sends a function key in the `x-functions-key` header or the `code` query parameter. `ADMIN` requires the master key. Routes can have constraints: `{id:int}` takes only whole numbers, and `{id:int?}` is also optional.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger#customize-the-http-endpoint)[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger#api-key-authorization)[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger#http-auth)
 
 ### Cosmos DB trigger and output binding
 
@@ -167,6 +167,10 @@ The classic blob trigger **polls** the container and is not supported on Flex Co
                   connection="StorageConnection", source="EventGrid")
 def on_blob(blob: func.InputStream): ...
 ```
+
+### RabbitMQ and hosting plans
+
+RabbitMQ bindings work on the **Elastic Premium** and **Dedicated** plans, not on Flex Consumption or Consumption.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-rabbitmq) There, pass work between functions through a Storage or Service Bus queue.
 
 ### Python v2 programming model
 
@@ -338,7 +342,7 @@ The orchestrator **replays** from history every time it wakes up, so its code mu
 
 ## Monitoring with Application Insights
 
-Set the app setting **`APPLICATIONINSIGHTS_CONNECTION_STRING`** and the host sends requests, dependencies, logs and exceptions to Application Insights.[^](https://learn.microsoft.com/azure/azure-functions/functions-monitoring) The older `APPINSIGHTS_INSTRUMENTATIONKEY` is legacy, and `AzureWebJobsStorage` is the host's own storage, not a telemetry setting. Log levels and sampling are configured in `host.json` under `logging`. See [the Application Insights article](#/article/app-insights-otel) for tables and queries.
+Set the app setting **`APPLICATIONINSIGHTS_CONNECTION_STRING`** and the host sends requests, dependencies, logs and exceptions to Application Insights.[^](https://learn.microsoft.com/azure/azure-functions/functions-monitoring) The older `APPINSIGHTS_INSTRUMENTATIONKEY` is legacy, and `AzureWebJobsStorage` is the host's own storage, not a telemetry setting. Log levels and sampling are configured in `host.json` under `logging`. Types listed in `excludedTypes` are left out of sampling, so they are **always kept**: `"Request;Exception"` keeps every execution and exception.[^](https://learn.microsoft.com/azure/azure-functions/configure-monitoring#configure-sampling) See [the Application Insights article](#/article/app-insights-otel) for tables and queries.
 
 ## Deployment
 

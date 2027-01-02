@@ -645,3 +645,108 @@ questions:
       - use a **dedicated registry** for public content;
       - never mix private images into it;
       - pushes and all other operations still require authentication.
+  - id: acr-namespaces
+    difficulty: easy
+    article: container-registry#repository-namespaces
+    docs: https://learn.microsoft.com/azure/container-registry/container-registry-best-practices
+    question: |-
+      The search, chat and billing teams will share **one** Azure Container Registry. Each team should keep its images in its own group, for example everything of the chat team together.
+
+      What should you use?
+    answers:
+      - id: a
+        text: A separate image tag for every team
+        why: A tag marks a version of one image. `api:chat` and `api:billing` would be two versions of the same repository.
+      - id: b
+        text: A repository namespace for every team
+        correct: true
+        why: Names such as `chat/api` and `billing/api` group repositories by team within one registry.
+      - id: c
+        text: A separate image layer for every team
+        why: Layers are parts of an image that can be reused between builds. They do not group repositories.
+      - id: d
+        text: A geo-replica of the registry per team
+        why: A replica is a copy of the whole registry in another region. All teams would see the same content in each one.
+    explanation: |-
+      A namespace is a **prefix with slashes** in the repository name[^](https://learn.microsoft.com/azure/container-registry/container-registry-best-practices#repository-namespaces):
+
+      ```text
+      contosoai.azurecr.io/chat/api:1.4.0
+      contosoai.azurecr.io/billing/invoices/worker:2.1.0
+      ```
+
+      The registry still manages every repository on its own; the hierarchy exists only in the names. To limit what a team can **access**, add repository-scoped permissions.
+  - id: acr-release-tags
+    kind: multiple
+    difficulty: hard
+    article: container-registry#tags-vs-digests
+    docs: https://learn.microsoft.com/azure/container-registry/container-registry-image-tag-version
+    question: |-
+      A pipeline builds `rag-api` and pushes it to ACR. Images are also **rebuilt when the base image gets a patch**, with no new commit. Deployments refer to tags, and the cluster may add nodes weeks after a release.
+
+      From the tag alone, operators must be able to find the logs of the **exact pipeline run**. Images in use must not be overwritten or deleted.
+
+      Which two actions should you take?
+    answers:
+      - id: a
+        text: Tag every image with the ID of the pipeline run
+        correct: true
+        why: Every run has its own ID, also a rebuild of the same commit, and it leads straight to the logs and artifacts of that run.
+      - id: b
+        text: Tag every image with the SHA of the source commit
+        why: After a base image patch the same commit is built again. Two different images would compete for the same tag.
+      - id: c
+        text: Set `write-enabled` to `false` on every deployed tag
+        correct: true
+        why: The tag can no longer be moved to another image, and the image cannot be deleted while it is locked.
+      - id: d
+        text: Move a `stable` tag to the newest image after tests
+        why: Nodes added later would pull whatever `stable` means on that day, so one release could run two different images.
+    explanation: |-
+      Use **unique tags for deployments**, so that nodes added later pull the same image. Microsoft compares the options[^](https://learn.microsoft.com/azure/container-registry/container-registry-image-tag-version#unique-tags):
+
+      - **commit SHA**: fine until base image updates rebuild the same commit,
+      - **digest**: unique, but says nothing about the build,
+      - **build ID**: leads back to the specific build, with its artifacts and logs.
+
+      Lock the tags that are deployed by setting `write-enabled` to `false`.[^](https://learn.microsoft.com/azure/container-registry/container-registry-image-tag-version#lock-deployed-image-tags) This also blocks deletion.[^](https://learn.microsoft.com/azure/container-registry/container-registry-image-lock)
+  - id: acr-build-context
+    kind: dropdown
+    difficulty: hard
+    article: container-registry#quick-build-with-az-acr-build
+    docs: https://learn.microsoft.com/cli/azure/acr#az-acr-build
+    question: |-
+      You are in the parent directory of this project, on a machine without Docker:
+
+      ```text
+      embedder/
+      ├── app/
+      │   └── main.py
+      └── docker/
+          └── Dockerfile.gpu
+      ```
+
+      `Dockerfile.gpu` contains `COPY app/ /srv/app/`. Build the image in Azure.
+    template: |-
+      ```bash
+      az acr build --registry contosoai \
+        --image embedder:2.0.0 \
+        --file {{1}} \
+        {{2}}
+      ```
+    slots:
+      - label: Path to the Dockerfile
+        options: [Dockerfile.gpu, docker/Dockerfile.gpu, ./embedder/docker/Dockerfile.gpu]
+        answer: docker/Dockerfile.gpu
+        why: The path is relative to the build context, not to the directory you are in. Starting with `./embedder` would count the context twice.
+      - label: Build context
+        options: [./embedder, ./embedder/app, ./embedder/docker]
+        answer: ./embedder
+        why: The context must contain everything the build needs. From `docker` you cannot copy `app/`, and from `app` the Dockerfile is missing.
+    explanation: |-
+      `az acr build` uploads the **context** and builds it in Azure, so no local Docker is needed. Two rules explain most failures:
+
+      - `--file` is a path **relative to the root of the source code**, and the default is `Dockerfile`.[^](https://learn.microsoft.com/cli/azure/acr#az-acr-build)
+      - `COPY` can only reach files **inside** the context.
+
+      So the context is `./embedder`, where both `app/` and `docker/` are, and the file is given from there.

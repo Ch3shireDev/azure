@@ -592,3 +592,87 @@ questions:
           Purge protection is about deletion safety and has no effect on name resolution.
     explanation: |-
       Private endpoints need DNS: the public name `kv-ai.vault.azure.net` is a CNAME to `kv-ai.privatelink.vaultcore.azure.net`, which must resolve to the private IP via a **private DNS zone** linked to the VNet (or custom DNS forwarding).[^](https://learn.microsoft.com/azure/key-vault/general/private-link-service)
+  - id: kv-cli-show-secret
+    difficulty: easy
+    article: key-vault#secrets-from-the-command-line
+    docs: https://learn.microsoft.com/cli/azure/keyvault/secret
+    question: |-
+      Which command prints the **value** of the secret `db-password` from the vault `kv-ai`?
+    answers:
+      - id: a
+        text: "`az keyvault secret list --vault-name kv-ai --query value`"
+        why: "`list` returns only identifiers and attributes of the secrets, never their values, so there is no `value` to print."
+      - id: b
+        text: "`az keyvault secret recover -n db-password --vault-name kv-ai`"
+        why: "`recover` restores a **deleted** secret. It is not a way to read one that exists."
+      - id: c
+        text: "`az keyvault secret show -n db-password --vault-name kv-ai`"
+        correct: true
+        why: "`show` gets the secret, including its value. You name the secret and the vault, or give one full `--id`."
+      - id: d
+        text: "`az keyvault secret show --id kv-ai/db-password`"
+        why: "`--id` needs the full address, such as `https://kv-ai.vault.azure.net/secrets/db-password`."
+    explanation: |-
+      `az keyvault secret show` takes either `--name` with `--vault-name`, or a full `--id`.[^](https://learn.microsoft.com/cli/azure/keyvault/secret#az-keyvault-secret-show) For scripts, print only the value:
+
+      ```bash
+      az keyvault secret show -n db-password --vault-name kv-ai \
+        --query value -o tsv
+      ```
+
+      `list` shows only names and attributes.[^](https://learn.microsoft.com/cli/azure/keyvault/secret#az-keyvault-secret-list) That is on purpose: someone may be allowed to see which secrets exist without being able to read them.
+  - id: kv-key-rotate-now
+    difficulty: medium
+    article: key-vault#rotating-keys-automatically
+    docs: https://learn.microsoft.com/cli/azure/keyvault/key
+    question: |-
+      The encryption key `cmk` in the vault `kv-ai` has a rotation policy that creates a new version every 90 days. After an incident you need a **new version of the key right now**.
+
+      Which command should you run?
+    answers:
+      - id: a
+        text: "`az keyvault key rotation-policy update -n cmk --vault-name kv-ai --value policy.json`"
+        why: This changes **when** the key will be rotated in the future. It does not create a version now.
+      - id: b
+        text: "`az keyvault key rotate -n cmk --vault-name kv-ai`"
+        correct: true
+        why: It generates a new version of the key immediately, without waiting for the date in the policy.
+      - id: c
+        text: "`az keyvault key set-attributes -n cmk --vault-name kv-ai --enabled true`"
+        why: It changes attributes such as the expiration date or the enabled flag. The key material stays the same.
+      - id: d
+        text: "`az keyvault key purge -n cmk --vault-name kv-ai`"
+        why: It permanently removes a key that is already deleted. Data encrypted with that key could not be read any more.
+    explanation: |-
+      `az keyvault key rotate` generates a **new version** of the key, based on its policy.[^](https://learn.microsoft.com/cli/azure/keyvault/key#az-keyvault-key-rotate) The old version stays in the vault, so data encrypted with it can still be read.
+
+      `set-attributes` cannot change the cryptographic material.[^](https://learn.microsoft.com/cli/azure/keyvault/key#az-keyvault-key-set-attributes)
+  - id: kv-storage-keys-order
+    kind: order
+    difficulty: hard
+    article: key-vault#two-credentials-for-zero-downtime
+    docs: https://learn.microsoft.com/azure/key-vault/secrets/tutorial-rotation-dual
+    question: |-
+      An app reads the access key of a storage account from the Key Vault secret `StorageKey`. The latest version holds **`key1`**. Running instances cache the value and refresh it at different times.
+
+      **Both** storage keys must be replaced, and no instance may ever use a key that has stopped working.
+
+      In what order should you act?
+    steps:
+      - text: Regenerate `key2` in the storage account
+        why: No instance uses `key2` now, so replacing it breaks nothing. Meanwhile `key1` keeps working.
+      - text: Save the new `key2` as a new version of `StorageKey`
+        why: From now on, each instance that refreshes the secret gets the new key. The others still use `key1`, which is valid.
+      - text: Wait until every instance has refreshed the secret
+        why: As long as one instance has `key1` in its cache, that key must keep working.
+      - text: Regenerate `key1` in the storage account
+        why: Nobody uses it any more, so now it can be replaced safely. In practice this is the next rotation.
+    extra:
+      - text: Save the current `key2` as a new version of `StorageKey`
+        why: You are about to regenerate `key2`, so this would hand out a key that stops working a moment later.
+      - text: Delete the version of `StorageKey` that holds `key1`
+        why: It is not needed for the rotation. Removing a version also does not take the key out of the caches or make it invalid.
+    explanation: |-
+      Always change the key that is **not in use**. Microsoft's tutorial does the same: the function finds the alternate key, not the latest one, regenerates it in the storage account, and then saves it as a new version of the secret.[^](https://learn.microsoft.com/azure/key-vault/secrets/tutorial-rotation-dual)
+
+      Two mistakes cause an outage: regenerating the key that the instances have cached, and publishing a key **before** it is regenerated.

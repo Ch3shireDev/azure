@@ -666,3 +666,91 @@ questions:
       - **Transactional batch** in the SDK (`execute_item_batch` in Python, `CreateTransactionalBatch` in .NET) has the same scope.[^](https://learn.microsoft.com/azure/cosmos-db/transactional-batch)
 
       Model your data so that documents that must change together share a partition key, for example `/orderId` for an order and its line items.
+  - id: cosmos-consistency-match
+    kind: drag
+    difficulty: hard
+    article: cosmos-db#consistency-levels
+    docs: https://learn.microsoft.com/azure/cosmos-db/consistency-levels
+    question: |-
+      A Cosmos DB for NoSQL account with a **single write region** and two read regions serves four workloads. Each workload should use the **weakest** consistency level that still meets its requirement.
+
+      Which level fits each workload?
+    tokens: [Strong, Bounded Staleness, Session, Consistent Prefix, Eventual]
+    slots:
+      - label: A dashboard may lag behind the writes, but never by more than 5 minutes
+        answer: Bounded Staleness
+        why: Only this level puts a limit on the lag, as a number of versions or as a time interval.
+      - label: Shoppers must always see the changes they have just made themselves
+        answer: Session
+        why: Read-your-writes within one client session is the guarantee of Session. It needs the session token, which the SDK handles.
+      - label: Documents written in one transactional batch must appear together, to readers without a session token
+        answer: Consistent Prefix
+        why: Writes of one transaction are always visible together. Nothing stronger is asked for, and Eventual gives no such promise.
+      - label: A "likes" counter may show any recent value, in any order
+        answer: Eventual
+        why: With no ordering or freshness requirement, the weakest level is enough. A reader may even see a value older than the previous one.
+    explanation: |-
+      From strongest to weakest: **Strong → Bounded Staleness → Session → Consistent Prefix → Eventual**.
+
+      - Bounded Staleness limits the lag to *K* versions or *T* time.[^](https://learn.microsoft.com/azure/cosmos-db/consistency-levels#bounded-staleness-consistency)
+      - Session guarantees read-your-writes inside a session.[^](https://learn.microsoft.com/azure/cosmos-db/consistency-levels#session-consistency)
+      - Consistent Prefix shows the writes of a transaction together.[^](https://learn.microsoft.com/azure/cosmos-db/consistency-levels#consistent-prefix-consistency)
+
+      What you pay for strength is **reads**: Strong and Bounded Staleness read from two replicas, so they get half the read throughput for the same RUs. The RU cost of a write is the same at every level.[^](https://learn.microsoft.com/azure/cosmos-db/consistency-levels#consistency-levels-and-throughput)
+  - id: cosmos-cfp-components
+    kind: drag
+    difficulty: easy
+    article: cosmos-db#change-feed-and-the-lease-container
+    docs: https://learn.microsoft.com/azure/cosmos-db/change-feed-processor
+    question: |-
+      You build a worker with the **change feed processor** that refreshes embeddings whenever a product document changes.
+
+      Which component of the processor does each job?
+    tokens: [Monitored container, Lease container, Compute instance, Delegate]
+    slots:
+      - label: Holds your code that computes the new embeddings
+        answer: Delegate
+        why: The delegate is the function you write. The processor calls it with every batch of changes.
+      - label: Remembers how far the processing has got and splits the work between workers
+        answer: Lease container
+        why: Leases store the state and coordinate the workers, so a restarted worker continues instead of starting over.
+      - label: Holds the product documents whose changes are read
+        answer: Monitored container
+        why: This is the source. Inserts and updates in it show up in its change feed.
+    explanation: |-
+      The change feed processor has four parts[^](https://learn.microsoft.com/azure/cosmos-db/change-feed-processor#components-of-the-change-feed-processor):
+
+      - **monitored container**: the data whose changes you read,
+      - **lease container**: state and coordination between workers,
+      - **compute instance**: the VM, pod or App Service instance that hosts the processor,
+      - **delegate**: your code for each batch of changes.
+
+      The compute instance is the part left over here: it runs the processor, but it neither stores the state nor decides what to do with a change.
+  - id: cosmos-push-model
+    kind: multiple
+    difficulty: medium
+    article: cosmos-db#change-feed-and-the-lease-container
+    docs: https://learn.microsoft.com/azure/cosmos-db/read-change-feed
+    question: |-
+      A service must react to changed documents in a Cosmos DB container. You want the **push model**: changes should be handed to your code, without your own loop that polls for them and stores its position.
+
+      Which two options use the push model? Each one is a complete solution.
+    answers:
+      - id: a
+        text: An Azure Function with a Cosmos DB trigger
+        correct: true
+        why: The trigger runs the change feed processor for you and calls the function with each batch of changes.
+      - id: b
+        text: A feed iterator that reads each `FeedRange` in a loop
+        why: This is the pull model. Your code asks for the changes, and you store the continuation tokens yourself.
+      - id: c
+        text: A worker built on the change feed processor library
+        correct: true
+        why: The library watches the container, calls your delegate with the changes and keeps its position in the lease container.
+      - id: d
+        text: An Azure Function with an Event Grid trigger
+        why: It runs on Event Grid events. Changes to documents in a Cosmos DB container are not published there.
+    explanation: |-
+      There are two ways to read the change feed with a **push** model: the **Azure Functions trigger** and the **change feed processor**.[^](https://learn.microsoft.com/azure/cosmos-db/read-change-feed#read-change-feed-with-a-push-model) Both deal with polling, leases and sharing the work between instances.
+
+      The **pull** model gives you full control over the pace and over which partition key or `FeedRange` you read[^](https://learn.microsoft.com/azure/cosmos-db/read-change-feed#read-the-change-feed-with-a-pull-model), at the price of doing all of that yourself.

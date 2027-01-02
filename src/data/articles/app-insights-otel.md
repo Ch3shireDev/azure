@@ -53,7 +53,7 @@ Services without a name show up as `unknown_service` and merge into one node on 
 export OTEL_SERVICE_NAME=rag-api
 ```
 
-It becomes **`cloud_RoleName`**. `service.instance.id` becomes the role instance.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-configuration#set-the-cloud-role-name-and-the-cloud-role-instance) One shared Application Insights resource for all services is fine, and it makes end-to-end traces easier to read.
+It becomes **`cloud_RoleName`**. Use the same name in staging and production, and tell them apart with **`deployment.environment.name`**.[^](https://opentelemetry.io/docs/specs/semconv/resource/deployment-environment/) `service.instance.id` becomes the role instance.[^](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-configuration#set-the-cloud-role-name-and-the-cloud-role-instance) One shared Application Insights resource for all services is fine, and it makes end-to-end traces easier to read.
 
 ## Where telemetry is stored
 

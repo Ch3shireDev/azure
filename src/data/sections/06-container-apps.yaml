@@ -638,3 +638,129 @@ questions:
           Dedicated hardware does not avoid cold starts if replicas still scale to zero, and it adds the cost of the profile.
     explanation: |-
       Scale to zero saves money but introduces cold starts. For latency-sensitive APIs set **`minReplicas` ≥ 1**.[^](https://learn.microsoft.com/azure/container-apps/scale-app#scale-definition) Consumption-plan replicas that are idle are billed at a reduced rate.[^](https://learn.microsoft.com/azure/container-apps/billing) Also reduce startup time: smaller images, lazy loading, and a readiness probe so traffic only reaches warm replicas.
+  - id: aca-up-source
+    difficulty: easy
+    article: container-apps#from-source-code-to-a-running-app
+    docs: https://learn.microsoft.com/azure/container-apps/quickstart-code-to-cloud
+    question: |-
+      You have an API with a `Dockerfile` in the current directory. There is no image, no registry and no Container Apps environment yet.
+
+      Which **single command** builds the image and deploys the app to Azure Container Apps?
+    answers:
+      - id: a
+        text: "`az containerapp create -n api -g rg-ai --image .`"
+        why: "`--image` expects the name of an image that already exists in a registry. It does not build anything."
+      - id: b
+        text: "`az containerapp env create -n api -g rg-ai -l westeurope`"
+        why: This creates only the environment, the shared boundary for apps. There is still no image and no app in it.
+      - id: c
+        text: "`az containerapp up -n api -g rg-ai --source .`"
+        correct: true
+        why: "`up` builds the image from the source, pushes it to a registry, creates what is missing and deploys the app."
+      - id: d
+        text: "`az containerapp revision copy -n api -g rg-ai`"
+        why: It creates a new revision based on an existing one, so it needs an app that is already deployed.
+    explanation: |-
+      `az containerapp up --source .` uses the `Dockerfile` in the directory and creates the resource group, the registry, the environment with a Log Analytics workspace, and the app.[^](https://learn.microsoft.com/azure/container-apps/quickstart-code-to-cloud)
+
+      It is made for a quick start. In a pipeline, build with `az acr build` and deploy a specific tag with `create` or `update`, so you know exactly what is running.
+  - id: aca-ingress-port
+    kind: dropdown
+    difficulty: medium
+    article: container-apps#internal-and-external-ingress
+    docs: https://learn.microsoft.com/azure/container-apps/ingress-how-to
+    question: |-
+      The container app `ranker` logs this at startup:
+
+      ```text
+      metrics endpoint listening on 0.0.0.0:9090
+      ranking API listening on 0.0.0.0:8000
+      ```
+
+      Only the app `chat` in the **same environment** may call the ranking API, at an `https://` address. The container must not be changed.
+    template: |-
+      ```bash
+      az containerapp ingress enable -n ranker -g rg-ai \
+        --type {{1}} --target-port {{2}}
+      ```
+    slots:
+      - label: Ingress type
+        options: [external, internal]
+        answer: internal
+        why: Internal ingress can be reached only from within the environment. External would also expose the app through the inbound IP of the environment.
+      - label: Target port
+        options: ["443", "8000", "9090"]
+        answer: "8000"
+        why: The target port is the one the **container** listens on for this API. Callers use 443, and 9090 would lead them to the metrics.
+    explanation: |-
+      Two ports are involved. Callers always use **443** for HTTPS, and ingress passes the request to the **target port**, where the container listens.[^](https://learn.microsoft.com/azure/container-apps/ingress-how-to)
+
+      With **internal** ingress the address works only inside the same environment.[^](https://learn.microsoft.com/azure/container-apps/ingress-overview#external-and-internal-ingress) With ingress turned off, `chat` could not reach the app over HTTP either.
+  - id: aca-public-api
+    kind: multiple
+    difficulty: medium
+    article: container-apps#internal-and-external-ingress
+    docs: https://learn.microsoft.com/azure/container-apps/ingress-overview
+    question: |-
+      You have built a container image of a small Python API on your laptop. It should run on **Azure Container Apps** and be reachable **from the internet**, with as few Azure resources to look after as possible. The environment has a public IP address.
+
+      Which two actions should you take?
+    answers:
+      - id: a
+        text: Create the container app with `--ingress external` and the API's port
+        correct: true
+        why: External ingress exposes the app through the public IP of the environment and forwards requests to the port of the API.
+      - id: b
+        text: Create an AKS cluster and attach it to the environment as a node pool
+        why: Container Apps is serverless and does not use your AKS cluster. This would be one more thing to pay for and maintain.
+      - id: c
+        text: Push the image to Azure Container Registry
+        correct: true
+        why: Container Apps pulls images from a registry. It cannot use an image that exists only on your laptop.
+      - id: d
+        text: Create the app with `--ingress internal` and add an NSG rule for port 443
+        why: With internal ingress the app is not exposed on the inbound IP at all, so no network rule can make it public.
+    explanation: |-
+      A container app needs two things here: an **image in a registry**, and **external ingress**. In an environment with a public IP, external means reachable from the internet; in an internal environment it means reachable from the virtual network.[^](https://learn.microsoft.com/azure/container-apps/ingress-overview#external-and-internal-ingress)
+
+      ```bash
+      az containerapp create -n api -g rg-ai --environment env-ai \
+        --image contosoai.azurecr.io/api:1.0.0 \
+        --registry-server contosoai.azurecr.io \
+        --ingress external --target-port 8000
+      ```
+  - id: aca-canary-order
+    kind: order
+    difficulty: hard
+    article: container-apps#traffic-splitting
+    docs: https://learn.microsoft.com/azure/container-apps/blue-green-deployment
+    question: |-
+      A container app runs in the **default revision mode**, and all traffic goes to the latest revision. You want to release `rag-api:2.0.0` to **10%** of the users first. At no point may the new version get more traffic than that.
+
+      In what order should you act?
+    steps:
+      - text: Turn on multiple revision mode
+        why: In single mode a new revision takes all traffic as soon as it is ready, and weights cannot be used.
+      - text: Assign 100% of the traffic to the current revision by its name
+        why: A rule that points to the latest revision would move everyone to the new one. A rule with a name stays where it is.
+      - text: Deploy `rag-api:2.0.0` as a new revision
+        why: The new revision starts next to the old one and gets no traffic yet, because all of it is assigned by name.
+      - text: Set the weights to 90% for the old and 10% for the new revision
+        why: Weights can only name revisions that exist, so this has to come after the deployment.
+    extra:
+      - text: Deactivate the current revision
+        why: It still serves 90% of the users. You deactivate it only when the new version has taken over all traffic.
+    explanation: |-
+      Microsoft's blue-green guide uses the same order: multiple mode, **fix 100% of the traffic to the named revision**, deploy, then move the weights.[^](https://learn.microsoft.com/azure/container-apps/blue-green-deployment)
+
+      ```bash
+      az containerapp revision set-mode -n rag-api -g rg-ai --mode multiple
+      az containerapp ingress traffic set -n rag-api -g rg-ai \
+        --revision-weight rag-api--v1=100
+      az containerapp update -n rag-api -g rg-ai \
+        --image contosoai.azurecr.io/rag-api:2.0.0 --revision-suffix v2
+      az containerapp ingress traffic set -n rag-api -g rg-ai \
+        --revision-weight rag-api--v1=90 rag-api--v2=10
+      ```
+
+      The weights must add up to 100%.[^](https://learn.microsoft.com/azure/container-apps/traffic-splitting)

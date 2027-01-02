@@ -579,3 +579,60 @@ questions:
           Deleting values does not bring back the previous ones, and apps may fail without them.
     explanation: |-
       App Configuration keeps a **revision history** of key-values (7 days on Free and Developer, 30 days on Standard and Premium).[^](https://learn.microsoft.com/azure/azure-app-configuration/concept-point-time-snapshot) You can list revisions (`az appconfig revision list`) and **restore** to a point in time (`az appconfig kv restore --datetime ...`), optionally filtered by key and label.[^](https://learn.microsoft.com/azure/azure-app-configuration/concept-point-time-snapshot#restore-key-values) For planned releases, snapshots are the stronger tool.
+  - id: appconfig-group-keys
+    kind: multiple
+    difficulty: easy
+    article: app-configuration#keys-and-labels
+    docs: https://learn.microsoft.com/azure/azure-app-configuration/howto-best-practices
+    question: |-
+      Three applications share one App Configuration store, and each has settings for test and production. You want to **group the keys**, so that each application loads only what it needs.
+
+      Which two features are made for this? Each one works on its own.
+    answers:
+      - id: a
+        text: Key prefixes, such as `Chat:` and `Billing:`
+        correct: true
+        why: A common beginning of the name groups related keys, and an app can load them with a filter such as `Chat:*`.
+      - id: b
+        text: A separate data reader role for each application
+        why: A role decides **who** may read the store. It does not arrange the keys into groups.
+      - id: c
+        text: Labels, such as `test` and `production`
+        correct: true
+        why: A label marks variants of the same key, and an app can load only the values with a given label.
+      - id: d
+        text: A separate replica of the store per application
+        why: A replica is a copy of the whole store in another region. Each one has the same keys.
+    explanation: |-
+      App Configuration has two ways of organizing keys, and you can combine them[^](https://learn.microsoft.com/azure/azure-app-configuration/howto-best-practices#key-groupings):
+
+      - **prefixes** group related keys, for example by application: `Chat:Search:TopK`,
+      - **labels** hold variants of the same key, for example by environment.
+
+      The usual choice is the application in the prefix and the environment in the label. The code then uses the same key name in every environment.
+  - id: appconfig-key-separator
+    difficulty: medium
+    article: app-configuration#key-naming-and-filters
+    docs: https://learn.microsoft.com/azure/azure-app-configuration/concept-key-value
+    question: |-
+      You design key names with a hierarchy, such as application, module and setting. Queries with filters should work **without escaping** any characters.
+
+      Which character should separate the parts?
+    answers:
+      - id: a
+        text: "`*`, as in `Chat*Search*TopK`"
+        why: "`*` is the wildcard in key filters. In a key name it would have to be escaped in every query."
+      - id: b
+        text: "`,`, as in `Chat,Search,TopK`"
+        why: The comma separates several keys in one filter, so it is reserved and would have to be escaped.
+      - id: c
+        text: "`\\`, as in `Chat\\Search\\TopK`"
+        why: The backslash is the escape character itself, so you would have to escape it too.
+      - id: d
+        text: "`:`, as in `Chat:Search:TopK`"
+        correct: true
+        why: A colon has no special meaning in queries, and it is one of the two separators that Microsoft uses as examples.
+    explanation: |-
+      `*`, `,` and `\` are **reserved in queries** and need a backslash in front of them. `/` and `:` are the common separators.[^](https://learn.microsoft.com/azure/azure-app-configuration/concept-key-value#keys)
+
+      The hierarchy is only a **convention**: App Configuration treats a key as one piece of text and does not parse it. Choose what your framework expects; .NET, for example, uses `:`.

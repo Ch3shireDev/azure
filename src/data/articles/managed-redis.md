@@ -158,6 +158,10 @@ def update_product(pid: str, data: dict):
 - **Delete, do not overwrite.** Two writers overwriting the cache can finish in the wrong order and leave the older value.
 - **Keep the TTL.** If step 2 fails, the TTL limits how long the stale value lives.
 
+When **several services** cache the same data, publish a message on a Redis **Pub/Sub** channel after the write, and let each subscriber delete its own copy.[^](https://learn.microsoft.com/training/modules/aaai-design-enterprise-agent-communication-a2a/3-implement-distributed-shared-state-management) Keep a TTL too, because a subscriber that is offline misses the message.
+
+If a failed delete must not be forgotten, save the intent in an **outbox table** in the same transaction as the update. A worker carries it out and marks it as completed **last**, so a failure leaves it pending.[^](https://learn.microsoft.com/azure/architecture/databases/architecture/write-through-caching-azure-sql-managed-redis)
+
 ### Write-through and write-behind
 
 | Pattern | On write | Trade-off |
@@ -266,6 +270,10 @@ FT.CREATE idx ON HASH PREFIX 1 doc:
 - `6` is the number of attribute arguments that follow (three name/value pairs).
 - `DIM` must match the embedding model, and the field holds raw float32 bytes.
 - **HNSW** is approximate and fast. **FLAT** is exact and scans everything, fine for small sets.[^](https://learn.microsoft.com/azure/redis/overview-vector-similarity#index-and-search-methods)
+
+### Hash or JSON for vectors
+
+A **hash** has flat fields and stores a vector as **binary bytes**: fast and compact. A **JSON** document keeps nested objects and arrays, suits several vectors per document, and stores a vector as a **numeric array**.[^](https://learn.microsoft.com/training/modules/implement-vector-storage-azure-managed-redis/4-optimize-redis-data-structure) Use `ON HASH` or `ON JSON` in `FT.CREATE` to match.
 
 ### Filtered KNN queries
 

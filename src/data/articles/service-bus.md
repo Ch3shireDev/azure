@@ -158,6 +158,10 @@ with client.get_queue_receiver("orders", session_id=NEXT_AVAILABLE_SESSION) as r
 
 Remember what each one is **not**: scheduling delays a message but does not order it; deferral postpones one message but does not order a stream; the DLQ stores failures but does not retry them.
 
+### Message TTL and the topic default
+
+The default TTL of a queue or topic is also the **maximum**. A longer TTL on a message is silently shortened to it, and a topic's shorter TTL wins over the one of a subscription.[^](https://learn.microsoft.com/azure/service-bus-messaging/message-expiration#entity-level-expiration)
+
 ## Message routing patterns
 
 Service Bus documents four request/reply and routing patterns[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-messages-payloads#message-routing-and-correlation), built on the properties `MessageId`, `CorrelationId`, `ReplyTo`, `SessionId` and `ReplyToSessionId`. These four names show up verbatim in exam answers.

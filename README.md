@@ -4,7 +4,8 @@ Exam-style practice questions for **Microsoft Azure AI-200**, as a mobile-first 
 
 Live: https://azure.koko.edu.pl/
 
-- 15 sections (one per service in the exam scope), 20 questions each (300 total), 4 answers per question
+- 15 sections (one per service in the exam scope), at least 20 questions each (343 total)
+- Like on the exam: one or several correct answers, dropdowns, yes/no statements, drag and drop, plus an experimental "put the steps in order"
 - Difficulty levels (easy / medium / hard) with a filter on the home page
 - Every question links to the section of a built-in article that covers it, plus Microsoft Learn in the explanation
 - Quiz runs are saved on the device, resumed on return, and can be reset per quiz or all at once

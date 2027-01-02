@@ -638,3 +638,154 @@ questions:
           The receive mode is not the problem. Session-enabled entities require a session receiver in either mode.
     explanation: |-
       When `RequiresSession` is enabled on a queue or subscription, consumers must accept a session to receive. In Functions, set `isSessionsEnabled` (`is_sessions_enabled=True` in the Python v2 model).[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus-trigger#configuration) The runtime then locks one session at a time per worker and processes its messages in order; session concurrency is tuned with `maxConcurrentSessions` in `host.json`.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus#hostjson-settings)
+  - id: func-async-handoff
+    kind: drag
+    difficulty: medium
+    article: functions#triggers-and-bindings
+    docs: https://learn.microsoft.com/azure/azure-functions/functions-bindings-rabbitmq
+    question: |-
+      A function app on the **Flex Consumption** plan has two functions. `Upload` must accept an HTTP request and answer immediately. `Transcribe` does the slow work later. The plan must not change, and the company already has an Azure Storage queue and a RabbitMQ server.
+
+      Which trigger and output does each function need?
+    tokens:
+      - HTTP trigger, Storage queue output
+      - HTTP trigger, RabbitMQ output
+      - Storage queue trigger, no output
+      - RabbitMQ trigger, no output
+    slots:
+      - label: "`Upload`"
+        answer: HTTP trigger, Storage queue output
+        why: The trigger takes the request, and the output binding puts a message on the queue, so the function can answer without waiting.
+      - label: "`Transcribe`"
+        answer: Storage queue trigger, no output
+        why: It starts when a message arrives on the queue and does the work on its own schedule.
+    explanation: |-
+      A **queue between two functions** separates accepting the work from doing it. The output binding of one function feeds the trigger of the other, so neither needs a queue client in the code.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-storage-queue)
+
+      RabbitMQ bindings would do the same job, but only on the Elastic Premium and Dedicated plans. Flex Consumption and Consumption do not support them.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-rabbitmq)
+  - id: func-http-route
+    kind: dropdown
+    difficulty: medium
+    article: functions#python-v2-programming-model
+    docs: https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger
+    question: |-
+      Clients call `/api/orders/{id}`. The `id` is **required** and must be a **whole number**. Callers need an access key, but you must not hand out the **master key**.
+    template: |-
+      ```python
+      @app.route(route="{{1}}", methods=["GET"],
+                 auth_level=func.AuthLevel.{{2}})
+      def get_order(req: func.HttpRequest) -> func.HttpResponse:
+          ...
+      ```
+    slots:
+      - label: Route
+        options: ["orders/{id}", "orders/{id:int}", "orders/{id:int?}", "orders/{id:alpha}"]
+        answer: "orders/{id:int}"
+        why: "`:int` accepts only whole numbers, and without `?` the value is required. `:alpha` means letters, and no constraint accepts anything."
+      - label: Authorization level
+        options: [ADMIN, ANONYMOUS, FUNCTION]
+        answer: FUNCTION
+        why: Callers need a function key. `ADMIN` accepts only the master key, and `ANONYMOUS` needs no key at all.
+    explanation: |-
+      - Route constraints come after a colon, and `?` makes a parameter optional: `{id:int?}`.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger#customize-the-http-endpoint)
+      - Authorization levels: `anonymous` needs no key, `function` needs a key, `admin` needs the **master key**.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook-trigger#http-auth)
+
+      The prefix `/api` comes from `routePrefix` in `host.json`, so it is not part of the route.
+  - id: func-hostjson-match
+    kind: drag
+    difficulty: medium
+    article: functions#http-settings
+    docs: https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook
+    question: |-
+      An HTTP API on Azure Functions calls a partner service with a **rate limit**. You adjust the `extensions.http` section of `host.json`.
+
+      Which property does each job?
+    tokens:
+      - "`maxConcurrentRequests`"
+      - "`maxOutstandingRequests`"
+      - "`dynamicThrottlesEnabled`"
+      - "`hsts`"
+      - "`routePrefix`"
+    slots:
+      - label: At most 20 HTTP functions run in parallel, to spare the partner service
+        answer: "`maxConcurrentRequests`"
+        why: It limits how many HTTP functions execute at the same time on one instance, and so how many calls go out at once.
+      - label: Waiting and running requests together never exceed 150
+        answer: "`maxOutstandingRequests`"
+        why: It counts the queued requests as well as the running ones. Everything above the limit gets a 429.
+      - label: New requests get a 429 while the CPU or memory of the instance is overloaded
+        answer: "`dynamicThrottlesEnabled`"
+        why: It is the only one that reacts to the actual load. The host checks performance counters against a built-in threshold.
+      - label: Browsers are told to use only HTTPS
+        answer: "`hsts`"
+        why: It adds the `Strict-Transport-Security` header. This is about security and has no effect on the load.
+    explanation: |-
+      All of these are in `extensions.http`.[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-http-webhook#hostjson-settings) Two limits are **fixed** numbers: `maxConcurrentRequests` (running) and `maxOutstandingRequests` (running plus waiting). One is **adaptive**: `dynamicThrottlesEnabled`. It knows nothing about the partner service, so it does not replace a limit on concurrency.
+
+      The limits apply **per instance**. With five instances, 20 parallel requests become 100, so limit the scale-out too.
+  - id: func-sampling-types
+    kind: dropdown
+    difficulty: medium
+    article: functions#monitoring-with-application-insights
+    docs: https://learn.microsoft.com/azure/azure-functions/configure-monitoring
+    question: |-
+      A busy function app sends too much telemetry. Limit it to about 10 items per second on each host, but keep **every function execution** and **every exception**.
+    template: |-
+      ```json
+      {
+        "logging": {
+          "applicationInsights": {
+            "samplingSettings": {
+              "isEnabled": {{1}},
+              "maxTelemetryItemsPerSecond": 10,
+              "excludedTypes": {{2}}
+            }
+          }
+        }
+      }
+      ```
+    slots:
+      - label: Sampling
+        options: ["false", "true"]
+        answer: "true"
+        why: With sampling turned off, everything is sent and the limit of 10 items has no effect.
+      - label: Types left out of sampling
+        options: ['"Exception"', '"Request"', '"Request;Exception"', '"Dependency;Trace"']
+        answer: '"Request;Exception"'
+        why: Each function execution is stored as a **request**. Both types must be excluded from sampling to be kept in full.
+    explanation: |-
+      `excludedTypes` is easy to read backwards: it lists the types excluded **from sampling**, so these are the ones that are **always kept**. With `Request;Exception`, all executions and exceptions are logged, and other types are sampled.[^](https://learn.microsoft.com/azure/azure-functions/configure-monitoring#configure-sampling)
+
+      The default limit is 20 items per second. Exclude as little as you can: the excluded types are sent in full, no matter how busy the app is.
+  - id: func-timer-weekdays
+    difficulty: medium
+    article: functions#triggers-and-bindings
+    docs: https://learn.microsoft.com/azure/azure-functions/functions-bindings-timer
+    question: |-
+      A timer-triggered function should synchronize orders **every 10 minutes from 8:00 to 17:50, Monday to Friday**.
+
+      Which schedule should you use?
+    answers:
+      - id: a
+        text: "`0 */10 8-17 * * 1-5`"
+        correct: true
+        why: Second 0 of every tenth minute, in the hours 8 to 17, on days 1 to 5, which are Monday to Friday.
+      - id: b
+        text: "`0 */10 8-17 * * 0-4`"
+        why: Days are numbered from 0, which is **Sunday**. This runs from Sunday to Thursday and skips Friday.
+      - id: c
+        text: "`*/10 * 8-17 * * 1-5`"
+        why: The first field is seconds, so this runs every 10 **seconds**, all day from 8:00 to 17:59.
+      - id: d
+        text: "`0 10 8-17 * * 1-5`"
+        why: Without `*/`, 10 is a fixed minute. The function would run once an hour, at 8:10, 9:10 and so on.
+    explanation: |-
+      Azure Functions uses NCRONTAB with six fields[^](https://learn.microsoft.com/azure/azure-functions/functions-bindings-timer#ncrontab-expressions):
+
+      ```text
+      {second} {minute} {hour} {day} {month} {day-of-week}
+      ```
+
+      - `*/10` means "every 10", and a plain `10` means "at 10".
+      - Days of the week go from 0 to 6, starting with **Sunday**, so weekdays are `1-5`.
+      - Times are in UTC unless you set a time zone.

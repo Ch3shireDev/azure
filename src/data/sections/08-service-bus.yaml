@@ -607,3 +607,58 @@ questions:
           In peek-lock mode, prefetched messages are locked when fetched. If they sit in the client buffer longer than the lock duration, the locks expire and the messages are redelivered.
     explanation: |-
       **Prefetch** fetches messages ahead into a local buffer to reduce round trips. In peek-lock mode their lock clock starts at fetch time.[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-prefetch#why-is-prefetch-not-the-default-option) Size the prefetch so the buffer can be processed within the lock duration (or use receive-and-delete where acceptable). Lock renewal does not apply to messages still sitting in the prefetch buffer.
+  - id: sb-ttl-ceiling
+    difficulty: hard
+    article: service-bus#message-ttl-and-the-topic-default
+    docs: https://learn.microsoft.com/azure/service-bus-messaging/message-expiration
+    question: |-
+      The topic `events` has a default message time to live of **1 hour**, and several applications depend on it. Your new application must send messages that live for **3 hours**. The other applications must not be affected.
+
+      What should you do?
+    answers:
+      - id: a
+        text: Set a time to live of 3 hours on each message you send
+        why: The default of the topic is also the maximum. Service Bus silently shortens the 3 hours to 1, without any error.
+      - id: b
+        text: Send them to a new topic with a default of 3 hours
+        correct: true
+        why: The new topic has its own limit, so the messages live long enough, and nothing changes for the other applications.
+      - id: c
+        text: Raise the default of the existing topic to 3 hours
+        why: Your messages would live long enough, but so would all messages of the other applications that set no value of their own.
+      - id: d
+        text: Create a subscription with a default of 3 hours
+        why: If the topic has a shorter time to live than the subscription, the one of the topic is applied.
+    explanation: |-
+      The default time to live of a queue or topic is also a **ceiling**. A message with a longer value is silently adjusted to the default before it is enqueued.[^](https://learn.microsoft.com/azure/service-bus-messaging/message-expiration#entity-level-expiration) A message can only ask for **less**.
+
+      The silent part is the trap: the sender gets no error, and the messages just disappear two hours too early.
+  - id: sb-reliable-orders
+    kind: multiple
+    difficulty: medium
+    article: service-bus#other-message-features
+    docs: https://learn.microsoft.com/azure/service-bus-messaging/duplicate-detection
+    question: |-
+      A shop sends orders to a Service Bus queue. After a network timeout the sender **sends the same order again**, which must not create a second order in the queue. Orders with broken data must **not block** the others, and someone must be able to look at them later.
+
+      Which two actions should you take?
+    answers:
+      - id: a
+        text: Turn on sessions, with a new session ID for every message
+        why: Sessions keep related messages in order. They do not recognize a message that was sent twice.
+      - id: b
+        text: Use duplicate detection, with the order ID as `MessageId`
+        correct: true
+        why: A repeated `MessageId` within the time window is accepted and dropped, so the second attempt leaves no trace in the queue.
+      - id: c
+        text: Receive in `ReceiveAndDelete` mode, so that nothing blocks
+        why: A message is gone as soon as it is delivered. An order with broken data, or a crash while processing, would lose it for good.
+      - id: d
+        text: Let failed orders go to the dead-letter queue and review them
+        correct: true
+        why: After too many failed deliveries the message is moved aside, where it waits for inspection while the others go on.
+    explanation: |-
+      - **Duplicate detection** compares only the `MessageId`.[^](https://learn.microsoft.com/azure/service-bus-messaging/duplicate-detection#how-it-works) Take it from the business data, such as the order ID, so that a retry has the same value.
+      - The **dead-letter queue** holds messages that could not be processed. A message goes there when its delivery count exceeds the limit, 10 by default.[^](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-dead-letter-queues#maximum-delivery-count)
+
+      Nothing empties the dead-letter queue on its own, so set an alert on its length.
